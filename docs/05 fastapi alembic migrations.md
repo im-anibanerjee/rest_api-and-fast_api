@@ -106,7 +106,31 @@ Running `alembic upgrade head` actually applied it — and the real table showed
 ```
 
 ### Technical deep dive
-`alembic upgrade head` doesn't just run the migration — it also writes `ad74f6e82597` (this migration's own generated ID) into the real `alembic_version` table, which is exactly how Alembic knows, the next time it runs, that this specific change has already been applied and shouldn't be re-run. Confirmed for real:
+The migration file shown above was trimmed down to just its `upgrade()`/`downgrade()` functions for readability — every real migration file Alembic generates also has a header above those functions, left out until now, and it's worth seeing for real since it's the actual mechanism behind everything in this section. A separate, illustrative run (same Alembic, a throwaway demo project, purely to confirm the header's real shape without re-cluttering this app's own output) shows the full, untrimmed file:
+
+```python
+"""create accounts table
+
+Revision ID: ff7f48000e39
+Revises:
+Create Date: 2026-11-29 ...
+
+"""
+from alembic import op
+import sqlalchemy as sa
+
+# revision identifiers, used by Alembic.
+revision: str = 'ff7f48000e39'
+down_revision: Union[str, Sequence[str], None] = None
+branch_labels = None
+depends_on = None
+```
+
+`revision` is this migration file's own permanent ID. `down_revision` is the ID of the migration that has to be applied *immediately before this one* — `None` here means "this is the very first migration, nothing comes before it." Back in this app's own real run (not the separate illustrative one above), the first migration's `revision` is `ad74f6e82597` — the same ID already shown generated above and confirmed in `alembic_version` below — and the second migration generated later in this doc (section 4's `account_type` one) has its own `revision`, `5a459da3ef8a`, with `down_revision` set to `'ad74f6e82597'` — this app's own real downgrade log further down already proves that link directly: `Running downgrade 5a459da3ef8a -> ad74f6e82597` is Alembic literally reading that migration's own `down_revision` field and walking back along it.
+
+Chain enough migrations together this way and you get exactly what a linked list is: each file points at the one before it via `down_revision`, so Alembic can always work out the one correct order to apply them in, no matter how many exist, just by following that chain from `None` forward. `alembic history` (used in the practice questions below) is simply Alembic printing that chain out for you to read.
+
+`alembic upgrade head` doesn't just run the migration — it also writes `ad74f6e82597` (this migration's own `revision` ID, the exact same value from the header above) into the real `alembic_version` table, which is exactly how Alembic knows, the next time it runs, that this specific change has already been applied and shouldn't be re-run. Confirmed for real:
 
 ```
  version_num
@@ -115,7 +139,7 @@ Running `alembic upgrade head` actually applied it — and the real table showed
 ```
 
 ### Connecting back
-This is the exact capability `create_all` was missing: a record, kept inside the database itself, of precisely which schema changes have already happened — not just "does a table with this name exist," but "which specific, numbered version of the schema is this."
+This is the exact capability `create_all` was missing: a record, kept inside the database itself, of precisely which schema changes have already happened — not just "does a table with this name exist," but "which specific, numbered version of the schema is this, and what has to come before it."
 
 ---
 
