@@ -1,0 +1,397 @@
+# 04 — Async Endpoints & SQLAlchemy (FastAPI)
+
+This is doc 4 of the FastAPI series, picking up right after doc 03's routers-and-dependency-injection rebuild. Every route so far — across docs 01, 02, and 03 — stored its data in a plain Python `dict` sitting in memory. That was deliberate: it kept the lesson focused on HTTP, validation, and structure without a database in the way. This doc removes that training wheel. The same four-file app from doc 03 gets a real database behind it, wired in through SQLAlchemy, and every route becomes an `async def` route for real — which means this is also the doc where `async def` actually has to earn its keep, instead of just being syntax you copy because FastAPI examples use it.
+
+Two things get covered together on purpose: **what `async def` is actually for** (and the real, provable way it can go wrong), and **SQLAlchemy** (the library that lets Python code talk to a real database without hand-writing every `insert`/`select` as a raw string). They're taught together because in this app, almost every `async def` route exists specifically to `await` a database call — the two ideas meet at exactly that point.
+
+Everything below was run for real — the demo app was actually started, its routes actually called, and the database file it writes to was actually inspected afterward to confirm the data is genuinely there, not just echoed back in a response. See the last section of this doc for the exact method.
+
+---
+
+## 1. What `async def` is actually for — and the one way it goes badly wrong
+
+### Simple version
+A normal Python function runs start to finish, blocking everything else, before control returns to whoever called it. `async def` creates a different kind of function — a *coroutine* — that can pause itself at an `await` point, let something else run while it's waiting, and resume later. FastAPI uses this to handle many requests on a single thread: while one request is *waiting* for something slow (a database reply, a call to another service), FastAPI can work on a different request in that same gap, instead of just sitting idle.
+
+### Real-life example
+Think of a single waiter at a restaurant, instead of a separate waiter per table. A bad waiter walks to table 3, places the order, then just *stands there* staring at the kitchen until that exact order is ready, ignoring every other table the whole time. A good waiter places the order at table 3, and immediately goes to take table 5's order while the kitchen works — then comes back to table 3 the moment their food is up. Nothing about the kitchen got faster; the waiter just stopped wasting their own time standing around waiting. `async def` is the good waiter. `def` making a blocking call is the bad one — except FastAPI gives every bad waiter their own separate kitchen entrance (a thread), so blocking waiters don't block each other, they just each walk at their own pace.
+
+### Real-world use case
+A route that queries a database spends almost all of its time *waiting* — waiting for the network round-trip to the database server, waiting for the database to actually run the query, waiting for the result to come back. The route's own Python code (build the query, format the response) takes microseconds; the waiting takes milliseconds. `async def` lets FastAPI use that waiting gap to go handle a different request entirely, so one slow database call doesn't stall every other user hitting the API at the same moment.
+
+### Technical deep dive — and the gotcha, proven for real
+FastAPI handles the two kinds of route functions completely differently, and this difference is the whole reason the gotcha below is real and not theoretical:
+
+- A **`def` route** (no `async`) is automatically run in a separate worker thread, out of FastAPI's own thread pool. Several `def` requests arriving at once genuinely run in parallel, each in its own thread — a blocking call inside one doesn't block any other.
+- An **`async def` route** runs directly on FastAPI's single event loop — the same one thread that's also juggling every other `async def` request currently in flight. There's no thread pool underneath it. If an `async def` route calls something that *blocks* (a plain `time.sleep(...)`, a synchronous/blocking database driver, anything that doesn't `await`), it freezes that one event loop completely — and since every `async def` request shares that same event loop, **every other `async def` request happening right now freezes too**, not just this one.
+
+This was actually tested, not just asserted. Three near-identical routes were built:
+
+```python
+@app.get("/slow-sync")
+def slow_sync():
+    time.sleep(1)          # def route: FastAPI runs this in its own thread
+    return {"route": "slow-sync"}
+
+@app.get("/slow-async-blocking")
+async def slow_async_blocking():
+    time.sleep(1)          # async def route calling a BLOCKING function - the bug
+    return {"route": "slow-async-blocking"}
+
+@app.get("/slow-async-correct")
+async def slow_async_correct():
+    await asyncio.sleep(1) # async def route doing it correctly
+    return {"route": "slow-async-correct"}
+```
+
+Then, against a real running `uvicorn` server, two requests were fired at each route *at the same time* and the total wall-clock time was measured:
+
+```
+/slow-sync:             two concurrent requests, total wall time = 1.03s
+/slow-async-blocking:   two concurrent requests, total wall time = 2.00s
+/slow-async-correct:    two concurrent requests, total wall time = 1.00s
+```
+
+Read those three numbers carefully, because they're the entire lesson:
+
+- `/slow-sync` — two `def` routes, each sleeping 1 second, finished together in ~1 second total. FastAPI's thread pool genuinely ran them in parallel.
+- `/slow-async-blocking` — two `async def` routes, each "sleeping" 1 second with a blocking `time.sleep`, took ~2 seconds total, not 1. The second request couldn't even *start* its own sleep until the first one's blocking call finally let go of the one shared event loop. They serialized, back to back, exactly as if nothing about this was async at all.
+- `/slow-async-correct` — the same two routes, but using `await asyncio.sleep(...)` instead, finished together in ~1 second, same as the thread-pooled version. `asyncio.sleep` actually yields control back to the event loop instead of freezing it, so the second request's sleep could start while the first was still waiting.
+
+This connects directly back to `12 python gil.md`'s own `time.sleep()` vs `asyncio.sleep()` demo (three tasks under `gather`: 3.00s staircased vs 1.00s concurrent) — it's the exact same underlying rule, just now proven against a real HTTP server instead of a plain Python script.
+
+### Connecting back
+`async def` isn't free concurrency, and it isn't automatically "faster." It's a specific tool for the specific situation where a route spends most of its time *waiting* on something external — and it only delivers that benefit if literally everything it awaits is genuinely non-blocking all the way down. The instant one blocking call sneaks into an `async def` route, it stops behaving like `async def` entirely and starts behaving like the single worst-case scenario: one slow request freezing every other request in the whole app. This is exactly why this doc pairs `async def` with SQLAlchemy's *async* engine specifically, instead of SQLAlchemy's older synchronous one — a synchronous database driver called from inside `async def` is precisely this bug, just wearing a library's name instead of a bare `time.sleep()`.
+
+---
+
+## 2. The extended demo app
+
+This builds directly on doc 03's app — same four files, same Accounts/Transfers domain — with one new file added and every route converted to talk to a real database instead of a Python `dict`.
+
+### The folder layout now
+
+```
+fast_api/
+    app/
+        __init__.py
+        main.py
+        models.py          <- new: the SQLAlchemy ORM model(s)
+        dependencies.py
+        routers/
+            __init__.py
+            accounts.py
+            transfers.py
+```
+
+Only one new file, `models.py`, sitting directly under `app/` alongside everything else. Nothing about the folder shape doc 03 already explained has changed.
+
+```python
+# app/models.py
+from sqlalchemy import Float, String
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Account(Base):
+    __tablename__ = "accounts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    holder: Mapped[str] = mapped_column(String(50))
+    balance: Mapped[float] = mapped_column(Float)
+```
+
+```python
+# app/dependencies.py
+from collections.abc import AsyncGenerator
+
+from fastapi import Depends, Header, HTTPException, Query
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+DATABASE_URL = "sqlite+aiosqlite:///./accounts.db"
+
+engine = create_async_engine(DATABASE_URL)
+SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
+
+VALID_API_KEY = "topsecret123"
+
+
+class Pagination:
+    def __init__(self, skip: int = 0, limit: int = Query(default=10, le=100)):
+        self.skip = skip
+        self.limit = limit
+
+
+def verify_api_key(x_api_key: str | None = Header(default=None)) -> str:
+    if x_api_key is None:
+        raise HTTPException(status_code=401, detail="X-API-Key header is required")
+    if x_api_key != VALID_API_KEY:
+        raise HTTPException(status_code=401, detail="Invalid API key")
+    return x_api_key
+
+
+async def get_db() -> AsyncGenerator[AsyncSession, None]:
+    async with SessionLocal() as session:
+        yield session
+
+
+async def get_account_or_404(account_id: int, db: AsyncSession = Depends(get_db)):
+    from app.models import Account
+
+    account = await db.get(Account, account_id)
+    if account is None:
+        raise HTTPException(status_code=404, detail=f"Account {account_id} not found")
+    return account
+```
+
+```python
+# app/routers/accounts.py
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.dependencies import Pagination, get_account_or_404, get_db
+from app.models import Account
+
+router = APIRouter(prefix="/accounts", tags=["accounts"])
+
+
+class AccountIn(BaseModel):
+    holder: str = Field(min_length=2, max_length=50)
+    balance: float = Field(ge=0)
+
+
+class AccountOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    holder: str
+    balance: float
+
+
+@router.get("", response_model=list[AccountOut])
+async def list_accounts(pagination: Pagination = Depends(), db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(Account).offset(pagination.skip).limit(pagination.limit))
+    return result.scalars().all()
+
+
+@router.get("/{account_id}", response_model=AccountOut)
+async def get_account(account: Account = Depends(get_account_or_404)):
+    return account
+
+
+@router.post("", status_code=201, response_model=AccountOut)
+async def create_account(account_in: AccountIn, db: AsyncSession = Depends(get_db)):
+    account = Account(holder=account_in.holder, balance=account_in.balance)
+    db.add(account)
+    await db.commit()
+    await db.refresh(account)
+    return account
+
+
+@router.patch("/{account_id}/balance", response_model=AccountOut)
+async def update_balance(
+    new_balance: float,
+    account: Account = Depends(get_account_or_404),
+    db: AsyncSession = Depends(get_db),
+):
+    account.balance = new_balance
+    await db.commit()
+    await db.refresh(account)
+    return account
+```
+
+```python
+# app/routers/transfers.py
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field, model_validator
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.dependencies import get_db, verify_api_key
+from app.models import Account
+
+router = APIRouter(prefix="/transfers", tags=["transfers"], dependencies=[Depends(verify_api_key)])
+
+
+class TransferRequest(BaseModel):
+    from_account_id: int
+    to_account_id: int
+    amount: float = Field(gt=0)
+
+    @model_validator(mode="after")
+    def accounts_must_differ(self):
+        if self.from_account_id == self.to_account_id:
+            raise ValueError("from_account_id and to_account_id must be different")
+        return self
+
+
+@router.post("")
+async def create_transfer(transfer: TransferRequest, db: AsyncSession = Depends(get_db)):
+    from_acc = await db.get(Account, transfer.from_account_id)
+    to_acc = await db.get(Account, transfer.to_account_id)
+    if from_acc is None or to_acc is None:
+        raise HTTPException(status_code=404, detail="One or both accounts not found")
+
+    from_acc.balance -= transfer.amount
+    to_acc.balance += transfer.amount
+    await db.commit()
+    return {"status": "ok", "transfer": transfer.model_dump()}
+```
+
+```python
+# app/main.py
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from app.dependencies import engine
+from app.models import Base
+from app.routers import accounts, transfers
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    yield
+
+
+app = FastAPI(title="Demo Accounts API v4 - async endpoints & SQLAlchemy", lifespan=lifespan)
+app.include_router(accounts.router)
+app.include_router(transfers.router)
+```
+
+### Why SQLite here, and what changes for your actual job's PostgreSQL
+
+This demo talks to **SQLite** (`sqlite+aiosqlite:///./accounts.db`) — a database that's just a single file on disk, needs no server, no install, no admin rights, nothing beyond `pip install aiosqlite`. That's a deliberate choice for *this* doc, for the same reason the Git series used a local bare repo as a stand-in for GitHub: it's something you can run on your own machine right now, with zero extra setup, and the concepts transfer directly.
+
+Your actual job's stack (per the NPR Intelligence Suite work in `work_notes`) uses **PostgreSQL**, not SQLite. Here's the part worth genuinely understanding, not just taking on faith: this was tested for real — the exact same `models.py`, `dependencies.py`, `routers/accounts.py`, and `routers/transfers.py` above were pointed at a real, running PostgreSQL 16 server by changing exactly one line:
+
+```python
+# the only line that changes, end to end:
+DATABASE_URL = "postgresql+asyncpg://postgres:postgres@localhost/fastapi_demo"
+```
+
+(`asyncpg` is PostgreSQL's async driver, installed alongside `aiosqlite` — swap the driver, swap the connection string, nothing else.) Real output, same requests as the SQLite run:
+
+```
+create: 201 {'id': 1, 'holder': 'Postgres Test', 'balance': 999.0}
+get back: 200 {'id': 1, 'holder': 'Postgres Test', 'balance': 999.0}
+```
+
+And querying the real Postgres database directly afterward (not through the API at all) confirms the row is genuinely sitting there:
+
+```
+ id |    holder     | balance
+----+---------------+---------
+  1 | Postgres Test |     999
+```
+
+This is the actual point of an ORM like SQLAlchemy: your route code, your models, your queries — none of it mentions SQLite or PostgreSQL anywhere. The only place the specific database engine is named at all is that one connection string. That's a genuinely defensible interview answer, not a talking point: "I built this against SQLite locally for zero-setup development, and the exact same code runs against Postgres in production — I proved that by swapping the URL and rerunning it."
+
+### What every new piece is actually doing, and why you'd bother writing it
+
+**`app/models.py` — the ORM model.** `class Base(DeclarativeBase): pass` is SQLAlchemy's required starting point — every table you define has to inherit from some common `Base`, because that's how SQLAlchemy tracks "all the tables this app knows about" in one place (this is what `Base.metadata.create_all` in `main.py` actually walks, later). `class Account(Base)` then describes one table as a Python class: `__tablename__` is the literal table name in the database, and each `Mapped[...]` line is one column — `id: Mapped[int] = mapped_column(primary_key=True)` means "this column is called `id`, holds an integer, and is this table's primary key." This is the modern (SQLAlchemy 2.0) typed style — the type hint (`Mapped[int]`, `Mapped[str]`) is read by both SQLAlchemy (to know the column's Python type) and your editor/type checker (to know what `account.id` actually is), instead of the type living only inside `mapped_column(...)`'s arguments the way older SQLAlchemy code wrote it.
+
+**`DATABASE_URL` and `create_async_engine`.** The `engine` is SQLAlchemy's actual connection to the database — everything else (sessions, queries) ultimately goes through it. `create_async_engine` (not the older `create_engine`) specifically creates an *async-capable* engine — paired with an async driver (`aiosqlite` for SQLite, `asyncpg` for Postgres) named right inside the URL itself (`sqlite+aiosqlite://...`), this is what makes `await db.execute(...)` and `await db.get(...)` possible at all later. Using the synchronous `create_engine` here, with a synchronous driver, inside `async def` routes would be exactly the `/slow-async-blocking` bug from section 1 — every database call would silently block the entire event loop.
+
+**`async_sessionmaker(engine, ...)`.** A SQLAlchemy *session* is a single unit-of-work — a workspace for one request's worth of database operations (add this, query that, then commit or roll back all of it together). `async_sessionmaker` is a factory that produces a fresh session on demand; `expire_on_commit=False` means an object you just fetched or created stays readable after `commit()` without SQLAlchemy needing to re-fetch it from the database first — without this, reading `account.balance` right after `await db.commit()` in `update_balance` would trigger a surprise extra database round-trip just to re-read a value that hasn't actually gone stale.
+
+**`async def get_db()` — now a real database session, not a log.** Mechanically this is the exact same shape as doc 03's `get_db` yield dependency (everything before `yield` is setup, everything after is teardown, guaranteed to run via the `async with` block) — but now what gets yielded is a genuine, live `AsyncSession` instead of a dict with a list in it. `async with SessionLocal() as session:` opens the session before `yield`, and closes it automatically the moment the `async with` block exits — which happens right after the request finishes, whether it succeeded or raised an error.
+
+**`async def get_account_or_404(account_id: int, db: AsyncSession = Depends(get_db))` — a dependency with its own dependency.** This is new since doc 03: a dependency function can itself declare `Depends(...)` in its own parameter list, exactly like a route function can. FastAPI resolves this the same way either way — before `get_account_or_404` can run, FastAPI first runs *its* dependency (`get_db`), hands the result in, and only then calls `get_account_or_404` itself. Dependencies chaining into other dependencies like this is completely ordinary in a real app — it's exactly how a 404-check dependency gets access to the same live database session the route itself is using, instead of needing its own separate, disconnected one.
+
+**`await db.get(Account, account_id)`.** This is SQLAlchemy's shorthand for "fetch one row by primary key" — equivalent to `select(Account).where(Account.id == account_id)`, just shorter to write for the single most common case. It returns either a real `Account` instance (an actual Python object, with real attributes) or `None` if no row has that id — which is exactly what the `if account is None:` check right after it is testing.
+
+**`select(Account).offset(...).limit(...)` and `result.scalars().all()` in `list_accounts`.** `select(Account)` builds a query object — SQLAlchemy's own Python representation of a `select * from accounts` statement, not a raw string — and `.offset(...)`/`.limit(...)` chain onto it the exact same way `OFFSET`/`LIMIT` would in SQL itself. `await db.execute(...)` actually runs it and gets back a `Result` object; `.scalars()` unwraps that into "just the `Account` objects themselves" (instead of a more generic row-of-columns shape), and `.all()` pulls every one of them into an actual Python list.
+
+**`db.add(account)` / `await db.commit()` / `await db.refresh(account)` in `create_account`.** `db.add(...)` stages a brand-new object to be inserted — it doesn't touch the database yet. `await db.commit()` is what actually sends the `INSERT` and makes it permanent. `await db.refresh(account)` re-reads the object's current state *from the database* afterward — specifically needed here because `id` is auto-generated by the database itself (SQLite/Postgres assign it on insert), so the Python object doesn't actually know its own `id` until you ask the database what it decided.
+
+**`response_model=AccountOut` with `model_config = ConfigDict(from_attributes=True)`.** Every response model in docs 01-03 was built from a plain dict or a Pydantic model already shaped like the output. Here, every route returns a real SQLAlchemy `Account` object instead — and Pydantic, by default, only knows how to read dict-style data (`some_dict["holder"]`), not object attributes (`some_account.holder`). `from_attributes=True` is the one extra setting that tells Pydantic "also allow reading this model's fields off of a plain object's attributes" — without it, FastAPI would raise an error trying to serialize an `Account` ORM object through `AccountOut` at all.
+
+### Connecting back
+Nothing about *how routes work*, *how dependencies chain*, or *how validation happens* changed from doc 03 — every one of those mechanics is identical. What changed is what's sitting behind `Depends(get_db)`: a dict that lives only as long as the Python process, versus a real `AsyncSession` talking to a real database file (or server) that survives a restart. The entire rest of this doc is really just "now that the session is real, here's what you can actually do with it."
+
+---
+
+## 3. The TestClient gotcha this doc surfaced for real
+
+Worth calling out explicitly because it's a genuine, reproducible mistake, not a hypothetical one: the very first attempt to verify this app's code with `TestClient` failed with a real error —
+
+```
+sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) no such table: accounts
+[SQL: INSERT INTO accounts (holder, balance) VALUES (?, ?)]
+```
+
+The cause: `app/main.py`'s `lifespan` function is what actually creates the `accounts` table (`Base.metadata.create_all`) — and FastAPI only runs `lifespan` startup code when `TestClient` is used as a **context manager**:
+
+```python
+# WRONG - lifespan never runs, table never gets created:
+client = TestClient(app)
+client.post("/accounts", json={...})   # OperationalError: no such table
+
+# RIGHT - entering the context manager triggers startup:
+with TestClient(app) as client:
+    client.post("/accounts", json={...})   # works
+```
+
+A plain `TestClient(app)` with no `with` block, or no explicit `.__enter__()`, silently skips every `@asynccontextmanager` `lifespan` function's startup code — the app object exists, the routes are registered, but nothing that `lifespan` was supposed to set up (here, the database tables) has actually happened yet. Every real request captured for this doc uses the `with TestClient(app) as client:` form specifically because of this.
+
+---
+
+## Interview questions
+
+1. What's the actual difference between how FastAPI runs a `def` route versus an `async def` route?
+2. Why did two concurrent `/slow-async-blocking` requests take 2 seconds total, when each one only sleeps for 1 second?
+3. If `async def` doesn't automatically make a route faster, what problem is it actually solving?
+4. What would happen if `get_db` used a synchronous database driver (like plain `psycopg2`) instead of an async one (`asyncpg`), inside an `async def` route?
+5. What does `Base.metadata.create_all` actually do, and why does it need every model to inherit from the same `Base`?
+6. Why does a dependency need to be allowed to have its own `Depends(...)` in its parameters? What would doc 03's `get_account_or_404` have had to do without this, now that accounts live in a real database?
+7. What's the difference between `db.add(account)` and `await db.commit()` — why are they two separate steps?
+8. Why is `await db.refresh(account)` needed after creating a new row, when `account` already has every field you set on it?
+9. What does `from_attributes=True` actually change about how a Pydantic model works?
+10. If the exact same `models.py`/`dependencies.py`/routers ran against both SQLite and PostgreSQL with only the connection string changed, what does that tell you about what SQLAlchemy's actual job is?
+
+## Practice questions
+
+Attempt these yourself first — copy this doc's section 2 app into your own `D:\interview prep\fast_api` folder (`pip install sqlalchemy aiosqlite` if you don't have them), run it for real, and see what happens before checking anything.
+
+1. **Add a `DELETE` route.** Add `DELETE /accounts/{account_id}` that deletes an account from the real database (`await db.delete(account)` then `await db.commit()`), reusing `get_account_or_404` for the 404 case. Confirm with real output that the account is gone from a subsequent `GET` on the same id, and that it's genuinely gone from the `.db` file itself (open it with Python's `sqlite3` module directly, the way this doc did, and query it).
+2. **Prove the blocking gotcha yourself, a second way.** Add a route that's `async def` but sleeps using plain `time.sleep(2)` instead of `await asyncio.sleep(2)`. Fire two concurrent requests at it (reuse this doc's timing-proof approach) and capture the real total wall-clock time. Then fix it to use `await asyncio.sleep(2)` and capture the real total time again, showing the before/after difference for real.
+3. **Add a second table and a real foreign key.** Add a `Transaction` model (`id`, `account_id` as a foreign key to `accounts.id`, `amount`) to `models.py`, and a route that creates one. Confirm with real output that creating a transaction for a non-existent `account_id` either fails (if you add a foreign-key constraint) or succeeds silently (if you don't) — and explain in writing which behavior you'd actually want for a real finance app, and why.
+4. **Make `list_accounts` filter by a query parameter.** Add an optional `holder: str | None = None` query parameter to `list_accounts`, and when it's provided, filter the SQL query itself (`select(Account).where(Account.holder == holder)`) rather than filtering the Python list afterward. Capture real output for both "no filter" and "filtered" calls, and explain in writing why filtering inside the SQL query is better than fetching everything and filtering it in Python.
+5. **Reproduce the `TestClient` lifespan gotcha yourself.** Write a tiny test script that calls `TestClient(app)` *without* the `with` block, and confirm you get the same real `OperationalError` this doc did. Then fix it with `with TestClient(app) as client:` and confirm it works. Explain in writing, in your own words, why skipping the `with` block specifically breaks table creation and nothing else about the app.
+
+### How to run the practice code and test
+
+Same two options as every doc before this one:
+
+**Option A — `TestClient`, no server needed.** Remember the gotcha from section 3 above — use the `with` form:
+```python
+if __name__ == "__main__":
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.post("/accounts", json={"holder": "Test", "balance": 100.0})
+        print("status:", response.status_code)
+        print("body:", response.json())
+```
+
+**Option B — a real running server**, with `uvicorn app.main:app --reload` from the `fast_api` folder, then `curl` or `/docs`.
+
+## How the output in this doc was actually captured
+
+Every status code and response body in sections 1-3 came from one of two real runs, never guessed or reasoned out:
+
+1. **The CRUD/database output** (section 2) was captured with `with TestClient(app, raise_server_exceptions=True) as client:` against the exact code shown — a fresh `accounts.db` SQLite file was created for the run, every request was fired for real, and the final two `GET` calls were used specifically to prove the transfer's balance changes actually persisted. The on-disk `accounts.db` file was then opened directly with Python's own `sqlite3` module, completely outside of FastAPI, to confirm the row is genuinely sitting in a real database file, not just echoed back by the API.
+2. **The async-vs-blocking timing proof** (section 1) required an actual running server, not `TestClient` — `TestClient` calls are handled synchronously one at a time, which can't demonstrate concurrent request handling at all. So a real `uvicorn` process was started, and a separate script fired two real HTTP requests at each of the three `/slow-*` routes *simultaneously*, from two separate threads, timing the total wall-clock duration for each pair with `time.perf_counter()`.
+3. **The PostgreSQL portability proof** was a real, temporary PostgreSQL 16 server, with the exact same `models.py`/`dependencies.py`/routers pointed at it by changing only the `DATABASE_URL` string (SQLite's `aiosqlite` driver swapped for Postgres's `asyncpg` driver) — the resulting row was then queried directly in `psql`, outside of FastAPI entirely, to confirm it's real.
+
+---
+
+*When you've worked through these, share your code and the real output you captured. Once this one's checked off, say "next" and I'll build the next doc.*
