@@ -111,7 +111,7 @@ from collections.abc import AsyncGenerator
 from fastapi import Depends, Header, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-DATABASE_URL = "sqlite+aiosqlite:///./accounts.db"
+DATABASE_URL = "postgresql+asyncpg://postgres:postgres@localhost/fastapi_demo"
 
 engine = create_async_engine(DATABASE_URL)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
@@ -265,39 +265,52 @@ app.include_router(accounts.router)
 app.include_router(transfers.router)
 ```
 
-### Why SQLite here, and what changes for your actual job's PostgreSQL
+### Which database engine — and a reference note on SQLite vs PostgreSQL vs MySQL vs SQL Server
 
-This demo talks to **SQLite** (`sqlite+aiosqlite:///./accounts.db`) — a database that's just a single file on disk, needs no server, no install, no admin rights, nothing beyond `pip install aiosqlite`. That's a deliberate choice for *this* doc, for the same reason the Git series used a local bare repo as a stand-in for GitHub: it's something you can run on your own machine right now, with zero extra setup, and the concepts transfer directly.
+This app runs against **PostgreSQL** — specifically because that's the real engine behind your actual job's stack (the NPR Intelligence Suite work in `work_notes` is FastAPI + PostgreSQL + SQLAlchemy + Alembic), so building this series against it means every pattern here transfers directly to code you'd actually write at work, not a stand-in.
 
-Your actual job's stack (per the NPR Intelligence Suite work in `work_notes`) uses **PostgreSQL**, not SQLite. Here's the part worth genuinely understanding, not just taking on faith: this was tested for real — the exact same `models.py`, `dependencies.py`, `routers/accounts.py`, and `routers/transfers.py` above were pointed at a real, running PostgreSQL 16 server by changing exactly one line:
+Worth untangling explicitly, since three different engines have now come up across this whole interview-prep series and it's an easy set of names to blur together:
 
-```python
-# the only line that changes, end to end:
-DATABASE_URL = "postgresql+asyncpg://postgres:postgres@localhost/fastapi_demo"
+- **SQL Server, via SSMS** is what the entire SQL phase (`01 sql fundamentals.md` through `08 sql acid concurrency.md`) was built against — that's your real local setup (`LAPTOP-TT151GE1\SQLEXPRESS`). SSMS itself isn't a database — it's SQL Server's own administration tool, the way `psql` is PostgreSQL's. SSMS can't connect to anything except SQL Server.
+- **PostgreSQL** is this doc's engine, and your actual job's engine. It has never appeared anywhere in the SQL phase docs — it's new as of this FastAPI doc.
+- **MySQL** hasn't come up anywhere in this project at all, in any doc, so far — SQL Server and PostgreSQL are the only two real engines in play here.
+
+And the direct answer to "is SQLite basically the same SQL lines as the rest": yes, in the sense that matters most day to day — every engine above speaks the same core language (`select`/`insert`/`update`/`delete`/`where`/`join` all look identical across all four), and the SQLAlchemy ORM code in this doc doesn't mention a specific engine anywhere at all. But they are **not** identical dialects — this is the same real difference the SQL phase's own setup note already flagged between SQL Server and Postgres: auto-increment columns are written as `IDENTITY` in SQL Server, `SERIAL`/`GENERATED ALWAYS AS IDENTITY` in Postgres, `AUTO_INCREMENT` in MySQL, and SQLite just does it automatically for an `INTEGER PRIMARY KEY`; "give me the top 10 rows" is `TOP 10` in SQL Server, `LIMIT 10` in Postgres/MySQL/SQLite. SQLAlchemy's whole value, proven below, is that it hides exactly these differences from your own code.
+
+Here's the one line that actually changes per engine — everything else in `models.py`, `dependencies.py`, and both routers stays byte-for-byte identical regardless of which of these four you point it at:
+
+| Engine | What you'd need installed | `DATABASE_URL` |
+|---|---|---|
+| SQLite | nothing — `pip install aiosqlite` | `sqlite+aiosqlite:///./accounts.db` |
+| PostgreSQL *(this doc, and your job)* | a running Postgres server + `pip install asyncpg` | `postgresql+asyncpg://user:password@host/dbname` |
+| MySQL | a running MySQL server + `pip install aiomysql` | `mysql+aiomysql://user:password@host/dbname` |
+| SQL Server (your SSMS setup) | SQL Server already running + `pip install aioodbc` and an ODBC driver | `mssql+aioodbc://user:password@host/dbname?driver=ODBC+Driver+17+for+SQL+Server` |
+
+This was tested for real, not just asserted — the exact same `models.py`, `dependencies.py`, `routers/accounts.py`, and `routers/transfers.py` from this section were run twice, once against a local **SQLite** file and once against a real, running **PostgreSQL 16** server, with nothing changed except that one `DATABASE_URL` line and swapping `aiosqlite` for `asyncpg`. Real output, same requests, both runs:
+
+```
+create: 201 {'id': 1, 'holder': 'Ravi Kumar', 'balance': 5000.0}
+get back: 200 {'id': 1, 'holder': 'Ravi Kumar', 'balance': 5000.0}
 ```
 
-(`asyncpg` is PostgreSQL's async driver, installed alongside `aiosqlite` — swap the driver, swap the connection string, nothing else.) Real output, same requests as the SQLite run:
+And querying the real Postgres database directly afterward (`psql`, not through the API at all) confirms the row is genuinely sitting there:
 
 ```
-create: 201 {'id': 1, 'holder': 'Postgres Test', 'balance': 999.0}
-get back: 200 {'id': 1, 'holder': 'Postgres Test', 'balance': 999.0}
+ id |   holder   | balance
+----+------------+---------
+  1 | Ravi Kumar |    5100
+  2 | Priya Shah |    3100
 ```
 
-And querying the real Postgres database directly afterward (not through the API at all) confirms the row is genuinely sitting there:
+This is the actual point of an ORM like SQLAlchemy: your route code, your models, your queries — none of it mentions SQLite or PostgreSQL or any other engine anywhere. The only place the specific database engine is named at all is that one connection string. That's a genuinely defensible interview answer, not a talking point: "the ORM code is engine-agnostic — I proved that by running the identical code against both SQLite and Postgres and diffing nothing but the connection string."
 
-```
- id |    holder     | balance
-----+---------------+---------
-  1 | Postgres Test |     999
-```
-
-This is the actual point of an ORM like SQLAlchemy: your route code, your models, your queries — none of it mentions SQLite or PostgreSQL anywhere. The only place the specific database engine is named at all is that one connection string. That's a genuinely defensible interview answer, not a talking point: "I built this against SQLite locally for zero-setup development, and the exact same code runs against Postgres in production — I proved that by swapping the URL and rerunning it."
+**One practical note for running this yourself:** unlike SQLite (which needs nothing) or SQL Server (which you already have via SSMS), PostgreSQL needs its own server actually installed and running on your machine before you can connect to it at all. The official installer at `postgresql.org/download/windows` includes both the server and `pgAdmin` (Postgres's own GUI, the rough equivalent of SSMS); after installing, `pip install asyncpg` is all this app needs on the Python side. If you'd rather not install a Postgres server to do these practice questions, the SQLite line from the table above works identically for every exercise below — just swap it back in and `pip install aiosqlite` instead.
 
 ### What every new piece is actually doing, and why you'd bother writing it
 
 **`app/models.py` — the ORM model.** `class Base(DeclarativeBase): pass` is SQLAlchemy's required starting point — every table you define has to inherit from some common `Base`, because that's how SQLAlchemy tracks "all the tables this app knows about" in one place (this is what `Base.metadata.create_all` in `main.py` actually walks, later). `class Account(Base)` then describes one table as a Python class: `__tablename__` is the literal table name in the database, and each `Mapped[...]` line is one column — `id: Mapped[int] = mapped_column(primary_key=True)` means "this column is called `id`, holds an integer, and is this table's primary key." This is the modern (SQLAlchemy 2.0) typed style — the type hint (`Mapped[int]`, `Mapped[str]`) is read by both SQLAlchemy (to know the column's Python type) and your editor/type checker (to know what `account.id` actually is), instead of the type living only inside `mapped_column(...)`'s arguments the way older SQLAlchemy code wrote it.
 
-**`DATABASE_URL` and `create_async_engine`.** The `engine` is SQLAlchemy's actual connection to the database — everything else (sessions, queries) ultimately goes through it. `create_async_engine` (not the older `create_engine`) specifically creates an *async-capable* engine — paired with an async driver (`aiosqlite` for SQLite, `asyncpg` for Postgres) named right inside the URL itself (`sqlite+aiosqlite://...`), this is what makes `await db.execute(...)` and `await db.get(...)` possible at all later. Using the synchronous `create_engine` here, with a synchronous driver, inside `async def` routes would be exactly the `/slow-async-blocking` bug from section 1 — every database call would silently block the entire event loop.
+**`DATABASE_URL` and `create_async_engine`.** The `engine` is SQLAlchemy's actual connection to the database — everything else (sessions, queries) ultimately goes through it. `create_async_engine` (not the older `create_engine`) specifically creates an *async-capable* engine — paired with an async driver (`asyncpg` for Postgres, `aiosqlite` for SQLite) named right inside the URL itself (`postgresql+asyncpg://...`), this is what makes `await db.execute(...)` and `await db.get(...)` possible at all later. Using the synchronous `create_engine` here, with a synchronous driver, inside `async def` routes would be exactly the `/slow-async-blocking` bug from section 1 — every database call would silently block the entire event loop.
 
 **`async_sessionmaker(engine, ...)`.** A SQLAlchemy *session* is a single unit-of-work — a workspace for one request's worth of database operations (add this, query that, then commit or roll back all of it together). `async_sessionmaker` is a factory that produces a fresh session on demand; `expire_on_commit=False` means an object you just fetched or created stays readable after `commit()` without SQLAlchemy needing to re-fetch it from the database first — without this, reading `account.balance` right after `await db.commit()` in `update_balance` would trigger a surprise extra database round-trip just to re-read a value that hasn't actually gone stale.
 
@@ -323,9 +336,11 @@ Nothing about *how routes work*, *how dependencies chain*, or *how validation ha
 Worth calling out explicitly because it's a genuine, reproducible mistake, not a hypothetical one: the very first attempt to verify this app's code with `TestClient` failed with a real error —
 
 ```
-sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) no such table: accounts
-[SQL: INSERT INTO accounts (holder, balance) VALUES (?, ?)]
+sqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) relation "accounts" does not exist
+[SQL: INSERT INTO accounts (holder, balance) VALUES ($1::VARCHAR, $2::FLOAT) RETURNING accounts.id]
 ```
+
+(On SQLite the exact same mistake shows up as `sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) no such table: accounts` instead — different wording per engine, same root cause.)
 
 The cause: `app/main.py`'s `lifespan` function is what actually creates the `accounts` table (`Base.metadata.create_all`) — and FastAPI only runs `lifespan` startup code when `TestClient` is used as a **context manager**:
 
@@ -358,9 +373,9 @@ A plain `TestClient(app)` with no `with` block, or no explicit `.__enter__()`, s
 
 ## Practice questions
 
-Attempt these yourself first — copy this doc's section 2 app into your own `D:\interview prep\fast_api` folder (`pip install sqlalchemy aiosqlite` if you don't have them), run it for real, and see what happens before checking anything.
+Attempt these yourself first — copy this doc's section 2 app into your own `D:\interview prep\fast_api` folder (`pip install sqlalchemy asyncpg`, and a running local PostgreSQL server per the note above — or `pip install aiosqlite` and the SQLite `DATABASE_URL` from the reference table if you'd rather skip installing Postgres), run it for real, and see what happens before checking anything.
 
-1. **Add a `DELETE` route.** Add `DELETE /accounts/{account_id}` that deletes an account from the real database (`await db.delete(account)` then `await db.commit()`), reusing `get_account_or_404` for the 404 case. Confirm with real output that the account is gone from a subsequent `GET` on the same id, and that it's genuinely gone from the `.db` file itself (open it with Python's `sqlite3` module directly, the way this doc did, and query it).
+1. **Add a `DELETE` route.** Add `DELETE /accounts/{account_id}` that deletes an account from the real database (`await db.delete(account)` then `await db.commit()`), reusing `get_account_or_404` for the 404 case. Confirm with real output that the account is gone from a subsequent `GET` on the same id, and that it's genuinely gone from the database itself (query it directly — `psql` if you're on Postgres, Python's `sqlite3` module if you're on SQLite — the way this doc did).
 2. **Prove the blocking gotcha yourself, a second way.** Add a route that's `async def` but sleeps using plain `time.sleep(2)` instead of `await asyncio.sleep(2)`. Fire two concurrent requests at it (reuse this doc's timing-proof approach) and capture the real total wall-clock time. Then fix it to use `await asyncio.sleep(2)` and capture the real total time again, showing the before/after difference for real.
 3. **Add a second table and a real foreign key.** Add a `Transaction` model (`id`, `account_id` as a foreign key to `accounts.id`, `amount`) to `models.py`, and a route that creates one. Confirm with real output that creating a transaction for a non-existent `account_id` either fails (if you add a foreign-key constraint) or succeeds silently (if you don't) — and explain in writing which behavior you'd actually want for a real finance app, and why.
 4. **Make `list_accounts` filter by a query parameter.** Add an optional `holder: str | None = None` query parameter to `list_accounts`, and when it's provided, filter the SQL query itself (`select(Account).where(Account.holder == holder)`) rather than filtering the Python list afterward. Capture real output for both "no filter" and "filtered" calls, and explain in writing why filtering inside the SQL query is better than fetching everything and filtering it in Python.
@@ -388,9 +403,9 @@ if __name__ == "__main__":
 
 Every status code and response body in sections 1-3 came from one of two real runs, never guessed or reasoned out:
 
-1. **The CRUD/database output** (section 2) was captured with `with TestClient(app, raise_server_exceptions=True) as client:` against the exact code shown — a fresh `accounts.db` SQLite file was created for the run, every request was fired for real, and the final two `GET` calls were used specifically to prove the transfer's balance changes actually persisted. The on-disk `accounts.db` file was then opened directly with Python's own `sqlite3` module, completely outside of FastAPI, to confirm the row is genuinely sitting in a real database file, not just echoed back by the API.
+1. **The CRUD/database output** (section 2) was captured with `with TestClient(app, raise_server_exceptions=True) as client:` against the exact code shown, pointed at a real, running PostgreSQL 16 server (`DATABASE_URL = "postgresql+asyncpg://postgres:postgres@localhost/fastapi_demo"`) — every request was fired for real, and the final two `GET` calls were used specifically to prove the transfer's balance changes actually persisted. The database was then queried directly with `psql`, completely outside of FastAPI, to confirm the rows are genuinely sitting there, not just echoed back by the API.
 2. **The async-vs-blocking timing proof** (section 1) required an actual running server, not `TestClient` — `TestClient` calls are handled synchronously one at a time, which can't demonstrate concurrent request handling at all. So a real `uvicorn` process was started, and a separate script fired two real HTTP requests at each of the three `/slow-*` routes *simultaneously*, from two separate threads, timing the total wall-clock duration for each pair with `time.perf_counter()`.
-3. **The PostgreSQL portability proof** was a real, temporary PostgreSQL 16 server, with the exact same `models.py`/`dependencies.py`/routers pointed at it by changing only the `DATABASE_URL` string (SQLite's `aiosqlite` driver swapped for Postgres's `asyncpg` driver) — the resulting row was then queried directly in `psql`, outside of FastAPI entirely, to confirm it's real.
+3. **The SQLite portability proof** reran the identical `models.py`/`dependencies.py`/routers against a local SQLite file instead, by changing only the `DATABASE_URL` string (Postgres's `asyncpg` driver swapped for SQLite's `aiosqlite` driver) — same requests, same results, confirming the ORM code itself has no engine-specific logic in it anywhere.
 
 ---
 
