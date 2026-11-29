@@ -169,7 +169,15 @@ LOGIN nonexistent user    401 {'detail': 'Incorrect username or password'}
 LOGIN correct             200 {'access_token': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbmkiLCJleHAiOjE3OTU5NTk1ODh9.X7VRUqFvr3VDJd9s2eqI39Xf8UoUD-Kbk_st5oSIPMA', 'token_type': 'bearer'}
 ```
 
-Decoding that real token's header and payload — without even checking its signature, just to show it's genuinely plain, readable JSON underneath, base64-encoded, not encrypted:
+Before decoding it, look at the shape of that real token string itself: it's three chunks of text separated by two dots (`.`) — `eyJhbGci...` then `eyJzdWIi...` then `X7VRUqFv...`. That's not incidental formatting; a JWT is always exactly these three dot-separated segments, in this fixed order: **header**.**payload**.**signature**. The first two segments are each independently base64url-encoded JSON (plain text, just encoded so it's safe to put in a URL/header — not encrypted, decodable by anyone with no key at all); the third segment is the actual cryptographic signature, and it is *not* JSON — splitting this real token's own third segment apart and trying to decode it the same way the other two decode confirms that directly:
+
+```
+header segment (36 chars) decodes to:    {"alg":"HS256","typ":"JWT"}
+payload segment (40 chars) decodes to:   {"sub":"ani","exp":1795959588}
+signature segment (43 chars) decodes to: raw bytes, not valid JSON/text at all
+```
+
+That's the actual answer to "what three parts make up a JWT, and which is protected from tampering": the header names the signing algorithm, the payload carries the actual claims (`sub`, `exp`), and the signature is what `create_access_token`'s call to `jwt.encode(..., SECRET_KEY, algorithm=ALGORITHM)` computed over the header+payload using `SECRET_KEY` — change one character of the header or payload and the signature no longer matches what the server recomputes on decode, which is exactly the tamper-detection practice question 5 below asks you to prove for yourself. Decoding that real token's header and payload — without even checking its signature, just to show it's genuinely plain, readable JSON underneath, base64-encoded, not encrypted:
 
 ```python
 import jwt as pyjwt
@@ -268,6 +276,8 @@ CREATE valid token          201 {'id': 2, 'holder': 'Secure Sam', 'balance': 200
 ```
 
 `"Not authenticated"` (no token at all) comes from `OAuth2PasswordBearer` itself, before `get_current_user`'s own body even runs — it's what FastAPI's security scheme raises when the `Authorization` header is simply missing. `"Could not validate credentials"` (a garbage/tampered token) is `get_current_user`'s own generic 401, from the `jwt.InvalidTokenError` branch.
+
+One more piece worth naming since it's easy to walk past: every 401 above is sent back with `headers={"WWW-Authenticate": "Bearer"}` attached. This isn't this app's own invention — `WWW-Authenticate` is a standard HTTP response header (predates JWTs and OAuth2 entirely) whose whole job is to tell the client *how* it's expected to authenticate on a retry, not just that it failed. `Bearer` here is literally the name of the scheme this API expects (the same word from `Authorization: Bearer <token>`) — a generic HTTP client or browser reading a 401 with this header knows to prompt for or attach a bearer token specifically, rather than, say, a Basic-auth username/password popup, which is what `WWW-Authenticate: Basic` would signal instead. FastAPI's own `OAuth2PasswordBearer` attaches this automatically on its own "no token at all" rejection; `get_current_user`'s hand-written exceptions add it explicitly on the ones it raises itself, so every 401 from this route — no matter which check failed — carries the same standard hint back to the client.
 
 And the expiry case, proven by actually letting a real token expire rather than asserting it would:
 
