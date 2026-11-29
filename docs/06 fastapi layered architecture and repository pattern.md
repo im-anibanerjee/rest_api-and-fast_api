@@ -24,6 +24,8 @@ This is exactly the shape used at work on the NPR Intelligence Suite: routers st
 
 The four layers, bottom to top:
 
+![The four layers top (HTTP) to bottom (plain data): ROUTER (routers/accounts.py, HTTP concerns only) calls down into SERVICE (AccountService, business rules like balance can never go negative) which calls down into the REPOSITORY interface (AccountRepository ABC, the "USB port": add/get/list/update_balance) which calls down into DOMAIN (Account @dataclass, plain Python with no SQLAlchemy or Pydantic) - and on the right, the same repository interface satisfied by two swappable implementations, SqlAlchemyAccountRepository for production against real PostgreSQL and InMemoryAccountRepository for tests against a plain dict, swapped in with one line of app.dependency_overrides and no change to any route, service, or domain code](../diagrams/doc06_layered_architecture.png)
+
 ```python
 # app/domain/account.py
 from dataclasses import dataclass
