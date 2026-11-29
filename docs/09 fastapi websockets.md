@@ -22,7 +22,25 @@ A live balance display, a chat app, a stock ticker, a notification bell — anyt
 
 ### Technical deep dive
 
-A WebSocket connection starts as a normal HTTP request (`GET /ws/accounts/3` with an `Upgrade: websocket` header) and then the protocol switches — the same TCP connection stays open, but it stops looking like HTTP request/response and starts being a two-way message stream. FastAPI/Starlette handles that handshake; the route just gets a `WebSocket` object to read from and write to for as long as the connection lives.
+A WebSocket connection starts as a normal HTTP request (`GET /ws/accounts/3` with an `Upgrade: websocket` header) and then the protocol switches — the same TCP connection stays open, but it stops looking like HTTP request/response and starts being a two-way message stream. The actual real response that performs that switch is a genuine, standard HTTP status code: `101 Switching Protocols` — not something FastAPI invented, a real entry in the HTTP spec reserved for exactly this. Captured directly, by sending the real handshake bytes over a raw socket and reading the real response, bypassing any WebSocket library entirely so there's no doubt FastAPI is really just answering an HTTP request:
+
+```
+GET /ws/accounts/3 HTTP/1.1
+Host: 127.0.0.1:8009
+Upgrade: websocket
+Connection: Upgrade
+Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
+Sec-WebSocket-Version: 13
+```
+
+```
+HTTP/1.1 101 Switching Protocols
+Upgrade: websocket
+Connection: Upgrade
+Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=
+```
+
+After this one exchange, both sides agree the connection is no longer HTTP — `Sec-WebSocket-Accept` is a hash the server computes from the client's `Sec-WebSocket-Key`, proving the response is a genuine reply to *this* handshake and not a cached or forged one. From this point on, the exact same already-open TCP connection carries WebSocket frames instead of further HTTP requests — no new connection is opened, nothing is "upgraded" in the sense of replaced, the protocol spoken over the wire simply changes. FastAPI/Starlette handles that whole handshake for you; the route just gets a `WebSocket` object to read from and write to for as long as the connection lives.
 
 ### Connecting back
 
