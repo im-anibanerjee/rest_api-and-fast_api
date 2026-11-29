@@ -62,7 +62,16 @@ So dependency injection isn't some separate, exotic FastAPI feature — it's the
 Think of a filing cabinet. One drawer holding every single paper the office has ever produced — invoices, contracts, HR forms, all mixed together — technically works, but finding anything means digging through everything. A filing cabinet with labeled drawers ("Accounts", "Transfers") means you open exactly one drawer for the thing you're looking for, and a new hire can guess where something lives without being told. `APIRouter` is the labeled drawer; `app.include_router()` is sliding that drawer into the cabinet.
 
 ### Real-world use case
-Doc 01 and doc 02's demo app put `create_account`, `get_account`, `create_transfer` and friends all directly on `app` in one file. The real app below splits them into `app/routers/accounts.py` and `app/routers/transfers.py`, each with its own `APIRouter`, and `app/main.py` just imports both and includes them:
+Doc 01 and doc 02's demo app put `create_account`, `get_account`, `create_transfer` and friends all directly on `app` in one file. The real app below splits them into `app/routers/accounts.py` and `app/routers/transfers.py`, each with its own `APIRouter`. Here's the actual first line written inside `accounts.py`, before a single route is defined — this is where `APIRouter(prefix="/accounts", tags=["accounts"])`, the line the technical deep dive below is all about, actually gets written:
+
+```python
+# app/routers/accounts.py (top of the file, before any @router... routes)
+from fastapi import APIRouter
+
+router = APIRouter(prefix="/accounts", tags=["accounts"])
+```
+
+`transfers.py` has the exact same kind of line at its own top, just with `/transfers` and `["transfers"]` instead of `/accounts` and `["accounts"]`. Then `app/main.py` just imports both files and plugs their routers into the real app:
 
 ```python
 # app/main.py
@@ -78,7 +87,32 @@ app.include_router(transfers.router)
 That's the entire file. Every route doc 01/02 would have put here now lives in `routers/accounts.py` or `routers/transfers.py` instead.
 
 ### Technical deep dive
-`APIRouter(prefix="/accounts", tags=["accounts"])` does two things worth calling out separately. `prefix` is prepended to every route's path *on that router* — a route declared as `@router.get("/{account_id}")` becomes `GET /accounts/{account_id}` once included, so every route on the router writes its path relative to the prefix, never repeating `/accounts` itself (writing `@router.get("/accounts/{account_id}")` on a router that already has `prefix="/accounts"` would produce `/accounts/accounts/{account_id}`, which is a real, easy-to-make mistake). `tags=["accounts"]` is purely cosmetic — it's what groups these routes together under an "accounts" heading in the `/docs` Swagger UI (see the companion walkthrough doc) rather than one long undifferentiated list. Both can also be passed to `include_router()` itself instead of the router's own constructor, which is handy when the same router module needs to be mounted under two different prefixes (an internal vs external API, for instance) — but doing it once, up front, on the router itself is the normal case.
+`APIRouter(prefix="/accounts", tags=["accounts"])` does two things worth calling out separately — and you just saw exactly where that line gets written, at the top of `accounts.py`, above. `prefix` is prepended to every route's path *on that router* — a route declared as `@router.get("/{account_id}")` becomes `GET /accounts/{account_id}` once included, so every route on the router writes its path relative to the prefix, never repeating `/accounts` itself (writing `@router.get("/accounts/{account_id}")` on a router that already has `prefix="/accounts"` would produce `/accounts/accounts/{account_id}`, which is a real, easy-to-make mistake). `tags=["accounts"]` is purely cosmetic — it's what groups these routes together under an "accounts" heading in the `/docs` Swagger UI rather than one long undifferentiated list.
+
+Here's that grouping actually happening, captured from this exact demo app's real `/docs` page — "accounts" and "transfers" show up as two separate, labeled, collapsible sections instead of one long flat list of routes:
+
+![Swagger UI /docs page showing routes grouped under separate 'accounts' and 'transfers' headings, produced purely by each router's tags=[...] value](diagrams/router_tags_swagger_grouping.png)
+
+That "accounts" / "transfers" heading text is literally just the string you put inside `tags=[...]` on each router — nothing fancier than that, and nothing you have to additionally configure anywhere else.
+
+`prefix` and `tags` don't have to be set on the router itself — they can instead be passed to `include_router()` at the point where the router gets plugged in:
+
+```python
+# in accounts.py: leave the router bare, no prefix, no tags here
+router = APIRouter()
+
+# then in main.py, set them later, at include time, instead:
+app.include_router(accounts.router, prefix="/accounts", tags=["accounts"])
+```
+
+Both ways produce the exact same running API — this only actually matters when the same router module needs to be mounted more than once, under different settings each time. That's what "an internal vs external API" means in practice: an **internal API** is the version of your API meant only for callers inside your own company — other internal services, an internal admin dashboard, your own support team's tools — so it's fine for it to expose extra routes or extra fields (internal notes, debug info, raw internal IDs) that should never reach the outside world. An **external API** is the trimmed-down, public-facing version of those same underlying routes, meant for real customers or outside developers, with the sensitive or internal-only parts left out. Mounting the same router twice, once under each prefix, is how you'd offer both from the same codebase without duplicating the route functions:
+
+```python
+app.include_router(accounts.router, prefix="/internal/accounts", tags=["internal-accounts"])
+app.include_router(accounts.router, prefix="/external/accounts", tags=["external-accounts"])
+```
+
+Same router object, same route functions underneath, mounted twice under two different prefixes and two different Swagger groupings — once for internal callers, once for external ones. This demo app never actually does this (it mounts each router exactly once, same as the normal case described above) — this is purely so you'd recognize the pattern if you saw it in a real codebase, not something used anywhere in this doc's own code.
 
 ### Connecting back
 Routers don't add any new capability FastAPI didn't already have — every route on a router could, in principle, be written directly on `app`. What routers buy you is purely organizational: as the Accounts API grows past the handful of routes in this doc into dozens of real endpoints, "every route lives directly on `app` in one file" stops being viable long before "every route lives on a router in its own file, with `app` just wiring routers together" does.
