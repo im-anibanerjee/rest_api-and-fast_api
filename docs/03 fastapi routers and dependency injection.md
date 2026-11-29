@@ -91,7 +91,7 @@ That's the entire file. Every route doc 01/02 would have put here now lives in `
 
 Here's that grouping actually happening, captured from this exact demo app's real `/docs` page — "accounts" and "transfers" show up as two separate, labeled, collapsible sections instead of one long flat list of routes:
 
-![Swagger UI /docs page showing routes grouped under separate 'accounts' and 'transfers' headings, produced purely by each router's tags=[...] value](diagrams/router_tags_swagger_grouping.png)
+![Swagger UI /docs page showing routes grouped under separate 'accounts' and 'transfers' headings, produced purely by each router's tags=[...] value](../diagrams/router_tags_swagger_grouping.png)
 
 That "accounts" / "transfers" heading text is literally just the string you put inside `tags=[...]` on each router — nothing fancier than that, and nothing you have to additionally configure anywhere else.
 
@@ -163,7 +163,7 @@ app.include_router(build_accounts_router("external"), prefix="/external/accounts
 
 Here is what that actually produces, captured from the real, live `/docs` page of exactly this running code:
 
-![Swagger UI /docs page showing two mounts of the same accounts router factory: the internal-accounts group has two routes (Get Account and the internal-only Debug Raw Accounts), the external-accounts group has only one route, and the AccountExternalOut / AccountInternalOut schemas are expanded side by side showing the external model has three fields while the internal model has those same three plus internal_notes and debug_raw_id](diagrams/internal_external_router_mounts.png)
+![Swagger UI /docs page showing two mounts of the same accounts router factory: the internal-accounts group has two routes (Get Account and the internal-only Debug Raw Accounts), the external-accounts group has only one route, and the AccountExternalOut / AccountInternalOut schemas are expanded side by side showing the external model has three fields while the internal model has those same three plus internal_notes and debug_raw_id](../diagrams/internal_external_router_mounts.png)
 
 And the real request/response bodies behind that same running app — the same account, fetched through each mount:
 
