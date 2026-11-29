@@ -126,6 +126,52 @@ from app.main import app
 from app.models import Base
 ```
 
+Before going any further: every test shown from here on takes `client` (and some take `auth_headers`) as a plain function parameter — `def test_create_account(client):`, `def test_transfer_rejects_insufficient_funds(client, auth_headers):` — without either one ever being imported. That's not an oversight to read past; it's the entire mechanism this section depends on, so it's worth naming directly. A **pytest fixture** is just a function decorated with `@pytest.fixture`. Nothing automatically runs it — it runs only when some test function (or another fixture) declares a parameter with *that exact name*. Pytest inspects every test's parameter list, matches each name against its registry of known fixtures, calls the matching fixture function, and hands the test whatever that fixture returns (or, as below, `yield`s). This is the same shape of idea as doc 03's `Depends(...)` — a parameter tells the framework what's needed, and the framework decides how to actually construct it — just one layer up: FastAPI's `Depends()` injects into a *route function* at request time, while pytest's fixture matching injects into a *test function* at test-collection time. Neither the route nor the test calls the dependency/fixture itself; both just declare they need one, by name.
+
+`yield` is what makes a fixture able to clean up after itself, and `_clean_db` below (and the schema-creation fixture already described above) both use it: everything *before* `yield` is setup, the yielded value is what the test actually receives as its parameter, and everything *after* `yield` is teardown — code that runs once the test is finished, pass or fail, before pytest moves on to the next one. And `scope` controls *how often* that setup/teardown cycle happens: the default, `scope="function"` (what you get by leaving `scope` off entirely), reruns a fixture's full setup/teardown before and after *every single test*; `scope="session"` — what the schema-creation fixture above actually uses — runs its setup exactly once for the entire `pytest` run, and its teardown exactly once at the very end, with every test in between sharing that one same setup.
+
+Proven for real, with a small standalone fixture file built purely to make this visible (not part of this app, just pytest's own mechanics in isolation) — one session-scoped fixture, one ordinary function-scoped fixture, and one `autouse=True` fixture that no test ever names, run across two tests with `pytest -v -s`:
+
+```
+test_fixture_demo.py::test_one LOG: SESSION FIXTURE: setup (runs once for the whole file)
+LOG: AUTOUSE FIXTURE: runs for every test, with no test asking for it by name
+LOG: FUNCTION FIXTURE: setup (runs before THIS test)
+LOG: TEST ONE running, session_counter value=0, function_thing='a fresh value'
+PASSED LOG: FUNCTION FIXTURE: teardown (runs right after THIS test)
+
+test_fixture_demo.py::test_two LOG: AUTOUSE FIXTURE: runs for every test, with no test asking for it by name
+LOG: FUNCTION FIXTURE: setup (runs before THIS test)
+LOG: TEST TWO running, session_counter value=1, function_thing='a fresh value'
+PASSED LOG: FUNCTION FIXTURE: teardown (runs right after THIS test)
+LOG: SESSION FIXTURE: teardown (runs once, after all tests)
+```
+
+![Fixture scope proven for real: one outer session-scoped box (setup at the top, teardown at the bottom) brackets the whole run, with test_one and test_two each running inside it as their own smaller boxes - each one gets its own fresh autouse-fixture run and its own fresh function-scoped 'function_thing' (setup then teardown, rebuilt every time), while the single shared session_counter dict's value climbs from 0 in test_one to 1 in test_two, proving it was never rebuilt between them](../diagrams/doc10_fixture_scope.png)
+
+Read `session_counter value=` across the two lines: it's `0` then `1` — the *same* dict survived from `test_one` into `test_two`, because a session-scoped fixture only ever builds its value once and every test in the run shares that one instance. `function_thing`, by contrast, prints identically both times because it's rebuilt from scratch, fully torn down and fully recreated, around each individual test. That's the exact same fact sections 3 and 4 above had to debug the hard way — a session-scoped fixture's state (or a shared connection pool, or a leftover database row) quietly survives from one test into the next unless something is deliberately scoped per-function or explicitly cleaned up — just demonstrated here directly, in isolation, instead of through a confusing `InterfaceError`.
+
+With the mechanism itself established, here's the one fixture used by literally every test in this doc but never actually shown above: `client`. Built and proven for real (a minimal stand-in app, same shape — `TestClient`, an async engine, `NullPool` under `TESTING=true`, a session-scoped schema-creation fixture, an `autouse` per-test cleanup fixture):
+
+```python
+# tests/conftest.py (continued)
+@pytest.fixture
+def client():
+    with TestClient(app) as c:
+        yield c
+```
+
+`with TestClient(app) as c:` — not a bare `TestClient(app)` — is doing real work here, not just style: entering that `with` block is what actually runs FastAPI's startup/shutdown lifespan events for each test, the exact mechanism doc 04's own `TestClient` lifespan gotcha was about. Wrapping it in a fixture, function-scoped (no `scope=` argument, so it defaults to rerunning per test), means every single test gets its own fresh client and its own fresh lifespan cycle, rather than one `TestClient` instance reused across the whole file. Run for real, in both directions, exactly like section 4's own order-independence proof:
+
+```
+tests/test_accounts.py::test_create_account PASSED
+tests/test_accounts.py::test_list_accounts_starts_empty PASSED
+```
+
+```
+tests/test_accounts.py::test_list_accounts_starts_empty PASSED
+tests/test_accounts.py::test_create_account PASSED
+```
+
 ### Technical deep dive — a real failure, encountered while building this
 
 The very first attempt at running two tests back to back hit a genuine error, not a hypothetical one:
@@ -142,6 +188,8 @@ def test_list_accounts_starts_empty(client):
 sqlalchemy.exc.InterfaceError: (sqlalchemy.dialects.postgresql.asyncpg.InterfaceError)
 cannot perform operation: another operation is in progress
 ```
+
+One term worth pinning down before the cause makes sense: a **connection pool** is not the same thing as doc 04's FastAPI thread pool (that one holds worker threads for `def` routes). `create_async_engine(...)` doesn't open a fresh TCP connection to Postgres on every single request — actually authenticating and establishing a new connection is slow enough that doing it per-request would be wasteful — so instead it keeps a small cache of already-open, already-authenticated connections (the pool), hands one out whenever something needs to talk to the database, and takes it back once that session is done, ready to be reused by whatever request comes along next. That reuse is exactly what goes wrong below.
 
 The cause: a session-scoped fixture ran `Base.metadata.create_all` once, using `asyncio.run(...)`, to set up the test database's schema — and `asyncio.run` creates a fresh event loop, runs the coroutine, and closes that loop when done. The async engine's connection pool, though, had cached the real asyncpg connection opened during that call. Every test afterward runs inside `TestClient`'s *own*, separate event loop — and asyncpg refuses to let a connection opened on one (now-closed) event loop be reused from a different one.
 
@@ -212,6 +260,25 @@ def _clean_db():
 ```
 
 `RESTART IDENTITY` resets the auto-incrementing `id` sequences too — otherwise a test asserting `id == 1` would quietly depend on exactly how many accounts earlier tests had created, which is its own, subtler version of the same leakage problem.
+
+And `CASCADE` is doing its own separate job, provable directly against a real Postgres database: `accounts.user_id` is a foreign key pointing at `users.id`, and Postgres flatly refuses to truncate a table that something else still has a foreign key pointing *into*, unless either every referencing table is truncated in the same statement or `CASCADE` is added. Tried for real, truncating only `users` while `accounts` still held a row referencing it:
+
+```
+TRUNCATE users RESTART IDENTITY;
+ERROR:  cannot truncate a table referenced in a foreign key constraint
+DETAIL:  Table "accounts" references "users".
+HINT:  Truncate table "accounts" at the same time, or use TRUNCATE ... CASCADE.
+```
+
+Adding `CASCADE` makes that same statement succeed — not by quietly ignoring the constraint, but by Postgres truncating the *referencing* table along with it, which it says out loud:
+
+```
+TRUNCATE users RESTART IDENTITY CASCADE;
+NOTICE:  truncate cascades to table "accounts"
+TRUNCATE TABLE
+```
+
+This app's own `_clean_db` already truncates `accounts` and `users` together in one statement, so in practice neither table is ever truncated *without* the other already being included — `CASCADE` here is a deliberate safety net, not something currently doing load-bearing work: the moment a third table is added with a foreign key into either `accounts` or `users` and isn't also added to that same `TRUNCATE` list, `CASCADE` is what keeps `_clean_db` from suddenly erroring out instead of silently leaving stale rows behind.
 
 Real output, same two tests, now genuinely independent of each other:
 
