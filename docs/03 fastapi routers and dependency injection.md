@@ -105,14 +105,107 @@ router = APIRouter()
 app.include_router(accounts.router, prefix="/accounts", tags=["accounts"])
 ```
 
-Both ways produce the exact same running API — this only actually matters when the same router module needs to be mounted more than once, under different settings each time. That's what "an internal vs external API" means in practice: an **internal API** is the version of your API meant only for callers inside your own company — other internal services, an internal admin dashboard, your own support team's tools — so it's fine for it to expose extra routes or extra fields (internal notes, debug info, raw internal IDs) that should never reach the outside world. An **external API** is the trimmed-down, public-facing version of those same underlying routes, meant for real customers or outside developers, with the sensitive or internal-only parts left out. Mounting the same router twice, once under each prefix, is how you'd offer both from the same codebase without duplicating the route functions:
+Both ways produce the exact same running API when a router is only ever mounted once. Mounting the *same router module* more than once is where "internal vs external API" comes in — and there are actually two different things people mean by that, worth telling apart clearly instead of blurring together.
+
+**Pattern A — the literal same router object, mounted twice, identical behavior at two URLs.** You build one `APIRouter`, call `include_router()` on it twice with two different prefixes, and both mounts behave completely identically: same routes, same fields, same everything, just reachable under two different URL prefixes:
 
 ```python
 app.include_router(accounts.router, prefix="/internal/accounts", tags=["internal-accounts"])
 app.include_router(accounts.router, prefix="/external/accounts", tags=["external-accounts"])
 ```
 
-Same router object, same route functions underneath, mounted twice under two different prefixes and two different Swagger groupings — once for internal callers, once for external ones. This demo app never actually does this (it mounts each router exactly once, same as the normal case described above) — this is purely so you'd recognize the pattern if you saw it in a real codebase, not something used anywhere in this doc's own code.
+This genuinely works, and genuinely produces two separate, separately-labeled Swagger groups — real and used in practice for things like offering `/v1/accounts` and `/v2/accounts` as aliases of the exact same routes, or keeping an old path alive alongside a new one. But notice what it *can't* do: it's the literal same route functions and the literal same `response_model` answering both times, just at two different URL prefixes. If the internal and external versions need to actually *differ* — different fields allowed through, an extra admin-only route that only one of them has — pattern A alone cannot produce that, no matter which prefix you mount it under.
+
+**Pattern B — a router *factory*: a function that builds a fresh, differently-configured `APIRouter` each time you call it.** This is the actual mechanism behind a real internal-vs-external split. Rather than take that on faith, here's a complete, separate, standalone demo — not part of this doc's main app — built and genuinely run to verify it:
+
+```python
+class AccountExternalOut(BaseModel):
+    """What a customer or an outside developer is allowed to see."""
+    id: int
+    holder: str
+    balance: float
+
+
+class AccountInternalOut(AccountExternalOut):
+    """Everything external callers get, PLUS fields only your own
+    company's tools should ever see."""
+    internal_notes: str
+    debug_raw_id: str
+
+
+def build_accounts_router(audience: str) -> APIRouter:
+    """Builds a FRESH APIRouter every time it's called - audience is
+    either "internal" or "external", and that one parameter is what
+    makes the two mounts genuinely different, not just reachable at
+    different URLs."""
+    router = APIRouter()
+    response_model = AccountInternalOut if audience == "internal" else AccountExternalOut
+
+    @router.get("/{account_id}", response_model=response_model)
+    def get_account(account: dict = Depends(get_account_or_404)):
+        return account
+
+    if audience == "internal":
+        # only ever added to the router when audience == "internal" -
+        # the external router instance never gets this route at all
+        @router.get("/_debug/raw")
+        def debug_raw_accounts():
+            return accounts
+
+    return router
+
+
+app.include_router(build_accounts_router("internal"), prefix="/internal/accounts", tags=["internal-accounts"])
+app.include_router(build_accounts_router("external"), prefix="/external/accounts", tags=["external-accounts"])
+```
+
+`build_accounts_router("internal")` and `build_accounts_router("external")` each call `APIRouter()` fresh and get back a genuinely separate router object — not the same one reused, unlike pattern A. The `if audience == "internal":` block makes the earlier "extra route" idea literal: `GET /_debug/raw` is defined *only inside that `if`*, so it simply does not exist as a route at all when `build_accounts_router` runs with `"external"` — not hidden, not blocked by a permission check, just never registered in the first place.
+
+Here is what that actually produces, captured from the real, live `/docs` page of exactly this running code:
+
+![Swagger UI /docs page showing two mounts of the same accounts router factory: the internal-accounts group has two routes (Get Account and the internal-only Debug Raw Accounts), the external-accounts group has only one route, and the AccountExternalOut / AccountInternalOut schemas are expanded side by side showing the external model has three fields while the internal model has those same three plus internal_notes and debug_raw_id](diagrams/internal_external_router_mounts.png)
+
+And the real request/response bodies behind that same running app — the same account, fetched through each mount:
+
+```
+GET /internal/accounts/1
+status: 200
+{
+  "id": 1,
+  "holder": "Priya Shah",
+  "balance": 3000.0,
+  "internal_notes": "VIP customer, waived overdraft fee 2026-03-02",
+  "debug_raw_id": "acct_row_000441"
+}
+
+GET /external/accounts/1
+status: 200
+{
+  "id": 1,
+  "holder": "Priya Shah",
+  "balance": 3000.0
+}
+
+GET /internal/accounts/_debug/raw
+status: 200
+{
+  "1": {
+    "id": 1,
+    "holder": "Priya Shah",
+    "balance": 3000.0,
+    "internal_notes": "VIP customer, waived overdraft fee 2026-03-02",
+    "debug_raw_id": "acct_row_000441"
+  }
+}
+
+GET /external/accounts/_debug/raw
+status: 404
+{"detail": "Not Found"}
+```
+
+Same account, same underlying data, fetched through two different URL prefixes — the internal mount's response genuinely contains two fields (`internal_notes`, `debug_raw_id`) the external mount's response never includes at all. That's not a filter hiding them at request time; it's `response_model` itself: Pydantic builds the actual response from whichever model the route declared, and `AccountExternalOut` simply never mentions those two field names, so there's nothing for them to appear as. The internal-only route 404s cleanly when requested through the external mount, for the plainer reason that it was never registered on that router instance at all.
+
+This doc's own demo app (section 2 onward) never actually does this — it mounts each router exactly once, same as "pattern A, used once" above. The internal/external split above is a separate, small, standalone demo, built and run purely to verify this one concept for real; nothing in sections 2 onward depends on it existing.
 
 ### Connecting back
 Routers don't add any new capability FastAPI didn't already have — every route on a router could, in principle, be written directly on `app`. What routers buy you is purely organizational: as the Accounts API grows past the handful of routes in this doc into dozens of real endpoints, "every route lives directly on `app` in one file" stops being viable long before "every route lives on a router in its own file, with `app` just wiring routers together" does.
@@ -430,7 +523,35 @@ status: 200
 Three accounts exist; `skip=1` skips the first, `limit=1` caps the result at one — exactly `Pagination(skip=1, limit=1)`'s job, with `limit`'s `Query(default=10, le=100)` meaning a caller can never ask for more than 100 at once.
 
 ### Technical deep dive
-`Depends()` with no argument and `Depends(Pagination)` (explicitly passing the class) do the same thing when the parameter is also type-hinted as `Pagination` — the bare form is shorthand that reads the callable off the type hint instead of making you repeat it. This only works because `Pagination.__init__` itself looks exactly like a route function signature to FastAPI: a plain `skip: int = 0` pulled from the query string, and `limit: int = Query(default=10, le=100)` with FastAPI's own validation applied before `Pagination` is even constructed — if someone requests `limit=500`, FastAPI rejects it with a 422 before `Pagination.__init__` runs at all, because the `le=100` constraint is checked at the parameter-resolution stage, not inside your class.
+Before anything about caching or resolution order, here's what each piece of `__init__(self, skip: int = 0, limit: int = Query(default=10, le=100))` actually is — this is the part worth being completely explicit about:
+
+- **`skip`** — how many records to skip over from the start of the list before returning anything. 10 accounts exist, you ask for `skip=3`, the first 3 are skipped and you get record 4 onward. This is the "where do I start" half of pagination.
+- **`limit`** — the maximum number of records to return, counted from wherever `skip` left off. `skip=3&limit=2` means "skip the first 3, then hand me at most 2 more" — records 4 and 5, nothing past that. This is the "how many per page" half of pagination.
+- **`Query(...)`** — a FastAPI helper used as a parameter's default value, to say "this value comes from the URL's query string (the `?skip=1&limit=1` part after the `?`), and here is exactly how to default and/or validate it." It's one of three places a route or dependency parameter's value can come from: the URL path itself (`{account_id}`, a path parameter), the request body (JSON, for POST/PUT), or the query string (`Query(...)`, for everything else — filters, pagination, optional flags). FastAPI already infers "this is a query parameter" for a plain scalar default like `skip: int = 0` with no wrapper at all; you only reach for `Query(...)` explicitly once you need to attach validation or metadata beyond a bare default — which `limit` does here, via `le=100`.
+- **`default=10`** — the value `limit` takes when the caller's request doesn't include a `?limit=...` at all. Call `GET /accounts` with no query string whatsoever, and `limit` is `10` without any extra code — functionally identical to writing `limit: int = 10` directly, just spelled out inside `Query(...)` because `le=100` also needs to be attached to the same parameter.
+- **`le=100`** — "less than or equal to 100": a validation constraint FastAPI checks automatically, before your code runs at all. `le` mirrors Python's own comparison operators (`gt`/`ge`/`lt`/`le` → greater-than / greater-or-equal / less-than / less-or-equal), so `le=100` reads as "this value must be `<= 100`." Ask for more than that and FastAPI never even reaches `Pagination.__init__` — it rejects the request itself with a 422.
+
+Verified — the exact same `Pagination` class, asked for more than the cap allows:
+
+```
+GET /accounts?limit=500
+status: 422
+{
+  "detail": [
+    {
+      "type": "less_than_equal",
+      "loc": ["query", "limit"],
+      "msg": "Input should be less than or equal to 100",
+      "input": "500",
+      "ctx": {"le": 100}
+    }
+  ]
+}
+```
+
+That `detail` body is FastAPI's own validation-error format — `loc` names exactly which parameter failed (`"query", "limit"`), and `msg`/`ctx` say exactly why. Nothing inside `Pagination.__init__` produced this; the class is never even called.
+
+With the basics settled, here's the part about *when* each piece actually runs. `Depends()` with no argument and `Depends(Pagination)` (explicitly passing the class) do the same thing when the parameter is also type-hinted as `Pagination` — the bare form is shorthand that reads the callable off the type hint instead of making you repeat it. This only works because `Pagination.__init__` itself looks exactly like a route function signature to FastAPI: a plain `skip: int = 0` pulled from the query string, and `limit: int = Query(default=10, le=100)` with FastAPI's own validation applied before `Pagination` is even constructed — if someone requests `limit=500`, FastAPI rejects it with a 422 before `Pagination.__init__` runs at all (exactly the output above), because the `le=100` constraint is checked at the parameter-resolution stage, not inside your class.
 
 ### Connecting back
 Reach for a class dependency specifically when a dependency's "result" is naturally more than one related value that travel together — pagination (skip + limit), a date range (start + end), a set of filters. A single value with no related fields is usually clearer as a plain function dependency like `get_account_or_404`.
@@ -530,7 +651,32 @@ The dictionary is keyed by the *dependency function object itself* (`verify_api_
 
 ## 8. A quick note on dependency caching within one request
 
-FastAPI caches a dependency's result for the duration of a single request by default — if the same dependency function is depended on twice in one request (directly, or indirectly through two different routes' shared sub-dependencies), it only actually runs once, and the second "call" just reuses the first result. `count_call()` increments a counter every time it genuinely runs, and `dependency_cache_demo` depends on it twice:
+### Simple version
+"Dependency caching" means this: if the same dependency is needed more than once while FastAPI is handling one single incoming request, it only actually calls that dependency once, and reuses that one result everywhere else it's needed inside that same request. It does **not** mean the result survives between different requests — the very next request, even a second later, starts completely fresh.
+
+### Real-life example
+Picture one restaurant order ticket that gets passed to three different stations — grill, salad, dessert. If all three stations need to know "what table is this for," the host writes the table number on the ticket once, and every station reads that same note off the ticket instead of each one walking back to separately ask the host. The table number is resolved once per ticket (once per request) and reused everywhere that ticket travels. A different ticket — a different request — gets its own fresh "ask the host" moment, with its own fresh answer.
+
+### Real-world use case
+`dependency_cache_demo` asks for the exact same dependency, `count_call`, twice in its own signature, specifically so the caching behavior is visible from outside instead of invisible:
+
+```python
+@router.get("/_dependency_cache_demo")
+def dependency_cache_demo(first: int = Depends(count_call), second: int = Depends(count_call)):
+    return {"first": first, "second": second}
+```
+
+and `count_call` itself does one simple, deliberately observable thing — it bumps a shared counter by 1 and returns the new value, so a real HTTP response can reveal whether the function genuinely ran once or twice:
+
+```python
+call_count = {"n": 0}
+
+def count_call() -> int:
+    call_count["n"] += 1
+    return call_count["n"]
+```
+
+If no caching existed, the very first request would show `{"first": 1, "second": 2}` — the function running twice, the counter climbing twice, within that one request. That is **not** what actually happens. Here is the real, verified output of hitting this route twice in a row:
 
 ```
 GET /accounts/_dependency_cache_demo (1st request)
@@ -542,7 +688,25 @@ status: 200
 {"first": 2, "second": 2}
 ```
 
-Within one request, `first` and `second` are identical (`1` and `1`, then `2` and `2`) — `count_call` only really ran once per request, even though it's written as `Depends(count_call)` twice. Across the two separate requests, the counter keeps climbing, because caching never crosses request boundaries. This is controlled by `Depends(..., use_cache=True)`, which is the default; passing `use_cache=False` forces a dependency to genuinely re-run every time it's depended on, even within the same request — rarely needed, but worth knowing exists if you ever see a dependency behave "more cached" than you expected.
+### Technical deep dive
+Here is exactly what FastAPI does, step by step, for that one single request:
+
+1. FastAPI reads `dependency_cache_demo`'s signature and sees two parameters, `first` and `second`, each needing `Depends(count_call)`.
+2. Before calling either one, FastAPI asks itself: "have I already resolved `count_call` once during this specific request?" At the very start of the request, the answer is no.
+3. FastAPI calls `count_call()` for real, to resolve `first`. Inside, `call_count["n"] += 1` genuinely runs — the counter genuinely moves (say, 0 → 1) — and `1` is returned. FastAPI stores this result, tagged as "this request's answer for `count_call`," before moving on to the next parameter.
+4. FastAPI now needs a value for `second`, which also says `Depends(count_call)`. It asks the same question again — and this time the answer is **yes** (step 3 just answered it). So it does **not** call `count_call()` a second time. It simply hands back the `1` it already has stored. The function body does not run again; the counter does not move again.
+5. The route function itself now runs, with `first=1, second=1`, and returns `{"first": 1, "second": 1}` — exactly the real output captured above.
+6. The request finishes, and FastAPI discards "this request's" stored results — they only ever belonged to that one request.
+7. A brand new request arrives (the 2nd call above). Step 2's question gets asked fresh, and the answer is once again "no" — nothing is cached yet for *this* request. So `count_call()` genuinely runs again, the counter genuinely moves again (1 → 2), and both `first` and `second` land on `2`.
+
+That's the entire mechanism behind why the real output reads `{"first": 1, "second": 1}` then `{"first": 2, "second": 2}`, instead of `{"first": 1, "second": 2}` then `{"first": 3, "second": 4}`: within any one request, the counter only ever moves once, no matter how many separate parameters inside that request ask for `count_call`.
+
+One switch controls this, and you're very rarely the one flipping it: `Depends(count_call, use_cache=True)` — and `use_cache=True` is the default, so plain `Depends(count_call)` already means "cache within the request." If a dependency genuinely needs to re-run every single time it's asked for, even multiple times inside one request — maybe it hands back a fresh random value, or "the exact current timestamp," where reusing the first answer would be wrong — you'd write `Depends(count_call, use_cache=False)` instead, and then even the very first request above would show `{"first": 1, "second": 2}`.
+
+Last thing worth being explicit about: "depended on twice" doesn't require two parameters sitting side by side like this demo does. The far more common real case is two *different* routes, or a route and one of its own sub-dependencies, that each separately declare the same dependency function — for example, two different pieces of one request's dependency tree both writing `Depends(get_current_user)`. FastAPI resolves `get_current_user` once for that whole request and reuses it everywhere it's needed across that request's entire dependency tree, not only when it's written twice on one function's own signature.
+
+### Connecting back
+This matters whenever a dependency does real work you don't want repeated for no reason — hitting a database, decoding a JWT, calling another internal service. Without caching, needing "who is the logged-in user" in both an auth-gate dependency and the route itself would mean decoding that same JWT twice per request; with caching (the default), it's decoded once per request and reused everywhere else that request needs it. The one case to actively watch for is the opposite: if a dependency's entire purpose is to produce something fresh on every single use — a random token, "right now" — the default caching will quietly hand back the first use's frozen value for every later use in that same request. That's exactly when `use_cache=False` earns its place.
 
 ## Interview questions
 
@@ -591,6 +755,8 @@ print("body:", response.json())
 ## How the output in this doc was actually captured
 
 Same method as doc 01 and doc 02: the four files from section 2 were written for real, a separate script imported `app.main.app`, built a `TestClient(app, raise_server_exceptions=False)`, and fired one real request per scenario shown in this doc — eleven calls total, covering pagination, the path-parameter dependency's success and 404 paths, a yield dependency's open/close log on two different routes, a router-level auth gate's blocked/wrong-key/success paths, a cross-field validation failure still firing inside a router, a dependency override being applied and then cleared, and the per-request dependency-caching counter across two separate requests. Every status code and response body shown above is that script's real printed output, pasted in verbatim — nothing in this doc was typed from memory or reasoned out without running it.
+
+Section 1's internal-vs-external router-factory example and section 4's `limit=500` validation error were each verified the same way, but as their own separate, standalone scripts outside the four-file app above — the `build_accounts_router("internal" / "external")` example was written as its own tiny app, run under `TestClient`, and hit with all four requests shown (both account fetches, both `_debug/raw` calls); the Swagger screenshot embedded in section 1 was captured from that same app actually running (via `uvicorn`), with both tag groups and both schemas expanded, not mocked up or drawn by hand. The `limit=500` 422 body in section 4 came from a separate three-line `Pagination` + route test, also run for real. None of this changes or depends on the main four-file app from section 2 — both are small, disposable scripts built solely to confirm these two specific claims before writing them into the doc.
 
 ---
 
