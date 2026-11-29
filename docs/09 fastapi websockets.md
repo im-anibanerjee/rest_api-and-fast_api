@@ -266,6 +266,8 @@ INFO:     127.0.0.1:59128 - "POST /transfers HTTP/1.1" 200 OK
 
 No error, no traceback, for either transfer — including the one sent after `ws1` had already disconnected.
 
+![Broadcast fan-out proven over a real socket, two rows: top row, transfer 1 (a plain urllib HTTP client moving 20 from account 1 to account 3, unaware of either socket) triggers manager.broadcast_balance_update, which fans out to both ws1 (watching account 1, receives {'account_id': 1, 'balance': 1700.0}) and ws3 (watching account 3, receives {'account_id': 3, 'balance': 100.0}) since _watchers = {1: [ws1], 3: [ws3]}; bottom row, after ws1 disconnects and manager.disconnect removes it from _watchers[1], transfer 2 (moving 5 from account 3 back to account 1) only reaches ws3 (receives {'account_id': 3, 'balance': 95.0}) - ws1 gets nothing and no error, because account 1 has no watchers left to iterate](../diagrams/doc09_broadcast_fanout.png)
+
 ### Connecting back
 
 This is the same "prove it against a real socket, not just `TestClient`" lesson doc 08 section 4 learned the hard way with background-task timing — applied here proactively instead of after a confusing result, precisely because that lesson had already been learned.
