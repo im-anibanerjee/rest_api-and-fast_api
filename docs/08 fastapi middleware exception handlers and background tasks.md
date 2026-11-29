@@ -129,6 +129,8 @@ A request ID and a processing-time measurement are classic middleware use cases:
 
 ### Technical deep dive — proven for real
 
+Worth stopping on before the code: this is the first import in the whole series that comes from `starlette` instead of `fastapi`. That's not a typo or a different library by accident — **FastAPI is built directly on top of Starlette**. Starlette is the underlying ASGI toolkit that actually implements requests, responses, routing, and middleware at a low level; FastAPI adds Pydantic-based validation, dependency injection, and the automatic `/docs` page on top of it. Most of the time this doesn't matter — you import everything from `fastapi` and never think about Starlette at all — but middleware specifically is a piece FastAPI never re-implemented on its own, so it's imported from where it actually lives.
+
 ```python
 # app/middleware.py
 import time
@@ -232,6 +234,8 @@ async def create_transfer(
     )
     return {"status": "ok", "transfer": transfer.model_dump()}
 ```
+
+Worth noticing before the gotcha below: `write_audit_log` is a plain `def` function, not `async def`, and it calls plain blocking `time.sleep(1)` inside it — which, per doc 04's own lesson, would be exactly the event-loop-freezing bug if this were an `async def` route calling a blocking function directly. It isn't one here, and the reason is mechanical, not a coincidence: Starlette's `BackgroundTasks` checks whether the function you handed it is sync or async, and routes sync functions through the exact same thread pool a plain `def` route already runs in (confirmed directly from Starlette's own source: a sync background function is run via `run_in_threadpool`, the same mechanism `def` routes use; an `async def` one would instead be awaited directly on the event loop). So `write_audit_log` blocking for a full second is genuinely safe here — it's quietly running in its own thread, not on the shared event loop — but writing it as `async def` and keeping the blocking `time.sleep(1)` inside it would reintroduce doc 04's exact bug, just moved into a background task instead of a route.
 
 **A real gotcha hit while trying to prove this**: the first attempt measured timing through `TestClient`, and the numbers didn't make sense — the route's own `POST /transfers` response claimed 6.32ms in the middleware's log line, but the Python-side stopwatch around the whole `client.post(...)` call measured 1010.9ms, suspiciously close to `write_audit_log`'s 1-second sleep. `TestClient` doesn't talk to the app over a real network socket — it drives the ASGI application in-process, and it waits for the *entire* ASGI call to finish, background tasks included, before handing the response back to test code. That makes `TestClient` genuinely the wrong tool to prove "the client doesn't wait for the background task" — by its own design, it does wait, even though a real client wouldn't.
 
