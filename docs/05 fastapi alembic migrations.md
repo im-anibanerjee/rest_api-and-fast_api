@@ -130,6 +130,8 @@ depends_on = None
 
 Chain enough migrations together this way and you get exactly what a linked list is: each file points at the one before it via `down_revision`, so Alembic can always work out the one correct order to apply them in, no matter how many exist, just by following that chain from `None` forward. `alembic history` (used in the practice questions below) is simply Alembic printing that chain out for you to read.
 
+![This app's real migration chain drawn as a linked list: None points to ad74f6e82597 (create accounts table) via down_revision, which points to 5a459da3ef8a (add account_type to accounts) via its own down_revision - alembic upgrade head walks this chain forward from None, and the alembic_version table just stores the one ID at the current tip of the chain, here "5a459da3ef8a" after both migrations](../diagrams/doc05_migration_chain.png)
+
 `alembic upgrade head` doesn't just run the migration — it also writes `ad74f6e82597` (this migration's own `revision` ID, the exact same value from the header above) into the real `alembic_version` table, which is exactly how Alembic knows, the next time it runs, that this specific change has already been applied and shouldn't be re-run. Confirmed for real:
 
 ```
