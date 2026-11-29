@@ -177,6 +177,8 @@ payload segment (40 chars) decodes to:   {"sub":"ani","exp":1795959588}
 signature segment (43 chars) decodes to: raw bytes, not valid JSON/text at all
 ```
 
+![This app's own real JWT split into its three dot-separated segments: the blue HEADER box decoding to {"alg":"HS256","typ":"JWT"}, the green PAYLOAD box decoding to {"sub":"ani","exp":1795959588}, and the purple SIGNATURE box whose bytes are not JSON and are not meant to be read directly — with the token = base64url(header) + "." + base64url(payload) + "." + signature formula underneath, and the note that this is signed, not encrypted: anyone can read the header/payload, only the server holding SECRET_KEY can produce or verify a valid signature](../diagrams/doc07_jwt_structure.png)
+
 That's the actual answer to "what three parts make up a JWT, and which is protected from tampering": the header names the signing algorithm, the payload carries the actual claims (`sub`, `exp`), and the signature is what `create_access_token`'s call to `jwt.encode(..., SECRET_KEY, algorithm=ALGORITHM)` computed over the header+payload using `SECRET_KEY` — change one character of the header or payload and the signature no longer matches what the server recomputes on decode, which is exactly the tamper-detection practice question 5 below asks you to prove for yourself. Decoding that real token's header and payload — without even checking its signature, just to show it's genuinely plain, readable JSON underneath, base64-encoded, not encrypted:
 
 ```python
