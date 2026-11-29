@@ -277,6 +277,8 @@ The client had its full response in ~30ms. The audit file didn't exist at all th
 
 This is the same real-vs-apparent distinction doc 04's async-vs-blocking timing proof made: don't trust what a tool *should* do, measure what it actually does — and in this case, the measuring tool itself (`TestClient`) turned out to behave differently from a real deployed server, which is its own useful lesson for doc 10's testing work later in this series.
 
+![One request's full round trip, all three of this doc's features in one picture: RequestTimingMiddleware.dispatch wraps the entire request, recording start_time before and adding the X-Process-Time header after; inside it, call_next(request) runs the full router/service/repository/SQLAlchemy chain as one opaque step, branching either into the happy path (route returns normally, 200) or into InsufficientFundsError being raised and caught by the registered @app.exception_handler - either way call_next(...) returns exactly one response object back to the middleware; and off to the side, background_tasks.add_task(write_audit_log, ...) is scheduled inside the route but only actually fires after the client already has its response (~30ms vs ~1.3s later)](../diagrams/doc08_request_flow.png)
+
 ---
 
 ## Interview questions
