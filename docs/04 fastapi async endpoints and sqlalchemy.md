@@ -58,6 +58,8 @@ Read those three numbers carefully, because they're the entire lesson:
 - `/slow-async-blocking` — two `async def` routes, each "sleeping" 1 second with a blocking `time.sleep`, took ~2 seconds total, not 1. The second request couldn't even *start* its own sleep until the first one's blocking call finally let go of the one shared event loop. They serialized, back to back, exactly as if nothing about this was async at all.
 - `/slow-async-correct` — the same two routes, but using `await asyncio.sleep(...)` instead, finished together in ~1 second, same as the thread-pooled version. `asyncio.sleep` actually yields control back to the event loop instead of freezing it, so the second request's sleep could start while the first was still waiting.
 
+![Timeline diagram of the three routes' two concurrent requests plotted against real measured wall-clock time: /slow-sync finishes both requests together at 1.03s (thread pool genuinely parallel), /slow-async-blocking serializes them back to back for 2.00s (the second request can't start until the first's blocking sleep lets go), and /slow-async-correct finishes both together at 1.00s (asyncio.sleep yields control back so the second request starts immediately)](../diagrams/doc04_async_vs_blocking_timeline.png)
+
 This connects directly back to `12 python gil.md`'s own `time.sleep()` vs `asyncio.sleep()` demo (three tasks under `gather`: 3.00s staircased vs 1.00s concurrent) — it's the exact same underlying rule, just now proven against a real HTTP server instead of a plain Python script.
 
 ### Connecting back
