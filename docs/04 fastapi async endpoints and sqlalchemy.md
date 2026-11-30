@@ -25,9 +25,9 @@ FastAPI handles the two kinds of route functions completely differently, and thi
 - A **`def` route** (no `async`) is automatically run in a separate worker thread, out of FastAPI's own thread pool. Several `def` requests arriving at once genuinely run in parallel, each in its own thread — a blocking call inside one doesn't block any other.
 - An **`async def` route** runs directly on FastAPI's single event loop — the same one thread that's also juggling every other `async def` request currently in flight. There's no thread pool underneath it. If an `async def` route calls something that *blocks* (a plain `time.sleep(...)`, a synchronous/blocking database driver, anything that doesn't `await`), it freezes that one event loop completely — and since every `async def` request shares that same event loop, **every other `async def` request happening right now freezes too**, not just this one.
 
-#### Those two bullets, explained from scratch: threads, thread pools, and the event loop
+**Those two bullets, explained from scratch: threads, thread pools, and the event loop.**
 
-##### Simple version
+### Simple version
 
 A **thread** is just one single "worker" inside your running program that does things one step at a time, in order. A **worker thread** is a thread whose whole job is "go do this one task, and let me know when it's done" — separate from whichever thread is directing the overall show. A **thread pool** is a small standing team of these worker threads that FastAPI keeps ready and waiting, so it doesn't have to hire (create) a brand new one from scratch every single time a request comes in — it just hands the work to whichever worker thread is currently free.
 
@@ -35,7 +35,7 @@ For `def` routes, FastAPI hands each request to one of these ready-and-waiting w
 
 For `async def` routes, there is no team at all — there's exactly **one** single worker (the "event loop") handling *every single* `async def` request in the whole app. That one worker is specifically trained to never just stand around doing nothing: the instant it has to wait for something (a database reply, a timer), it puts that request on hold and goes to work on a different request in the meantime, then comes back. But if you ever make that one single worker personally stop and do something slow *themselves*, with no way to put it on hold — every other request freezes too, because there's only one worker, and they're now stuck.
 
-##### Real-life example
+### Real-life example
 
 Picture a call center.
 
@@ -45,7 +45,7 @@ For the `async def` side: there is no team. There's exactly **one** agent, perio
 
 But now imagine that same one agent, mid-call, personally walks away from the desk to go physically dig through a filing cabinet for ten minutes, instead of putting the caller on hold and letting someone check it electronically. While that agent is off doing that, **every single other caller on every other line just sits in dead silence** — not because their own request is slow, but because the *only* agent who could possibly help them is busy, off doing something that doesn't know how to say "hold on, I'll be right back." That's exactly what `time.sleep(...)` inside an `async def` route does: it's a blocking action that doesn't know how to "put the call on hold," so it freezes the one and only available worker — and since that worker is shared by every `async def` request happening right now, they all freeze with it.
 
-##### Real-world use case
+### Real-world use case
 
 This is precisely what this doc's three test routes (shown right below) proved with a real server and a stopwatch:
 
@@ -55,7 +55,7 @@ This is precisely what this doc's three test routes (shown right below) proved w
 
 `/slow-async-correct` is the "please hold" case. `await asyncio.sleep(1)` *does* know how to tell the event loop "go ahead and help someone else, I'll let you know when I'm ready" — so the one worker bounces between both requests' waiting periods, and both finish together: ~1 second total, same as the team-of-agents version.
 
-##### Technical deep dive, connected back to those exact numbers
+### Technical deep dive — connected back to those exact numbers
 
 This is why `def` routes and `async def` routes are handled so differently under the hood: a `def` route is dispatched to FastAPI's thread pool (several real OS-level threads, so blocking calls in different threads genuinely don't interfere with each other — this is also why `time.sleep()` specifically releases Python's GIL while it's sleeping, which `12 python gil.md` covers in full). An `async def` route instead runs directly on the single event loop thread, with zero threads backing it up — so `await`ing something that's built to cooperate (like `asyncio.sleep`, or an async database driver) lets the loop serve other requests during the wait, while calling something blocking (`time.sleep`, a synchronous driver call, anything without `await`) stalls that one shared thread completely, and every other `async def` request currently in flight stalls with it. The 1.03s / 2.00s / 1.00s numbers below are that exact mechanism, measured rather than asserted.
 
