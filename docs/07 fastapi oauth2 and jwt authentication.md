@@ -63,6 +63,14 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
 ```
 
+What each part does:
+
+- `plain_password.encode("utf-8")` — bcrypt works on bytes, not Python strings, so the password text is turned into bytes first.
+- `bcrypt.gensalt()` — makes a fresh random salt every time it's called. Checked for real: hashing the same password twice gives two different hashes.
+- `bcrypt.hashpw(...)` — produces the hash, as bytes. Checked for real: the result is 60 bytes long and starts with `$2b$12$` — the bcrypt version (`2b`) and the cost factor (`12`, how deliberately slow each hash is), with the salt stored right after that, inside the same string.
+- `hashed.decode("utf-8")` — turns those bytes back into a plain string, so it fits in the database's string column.
+- `bcrypt.checkpw(plain, hashed)` — reads the salt back out of the stored hash, hashes the password the user just typed with that same salt, and compares the two. It returns `True` or `False` (checked for real with the right password and a wrong one). That's why `verify_password` needs nothing besides these two values.
+
 Used in a new `User` model and `/register` route:
 
 ```python
@@ -89,6 +97,16 @@ async def register(body: RegisterIn, db: AsyncSession = Depends(get_db)):
     await db.refresh(user)
     return {"id": user.id, "username": user.username}
 ```
+
+What each part does:
+
+- `username: Mapped[str] = mapped_column(String(50), unique=True)` — `unique=True` makes the database itself refuse two users with the same username.
+- `hashed_password: Mapped[str] = mapped_column(String(100))` — stores the bcrypt hash, never the password itself. A 60-character hash fits comfortably in 100.
+- `select(User).where(User.username == body.username)` — looks for an existing user with that username first.
+- `existing.scalar_one_or_none()` — gives back that one `User`, or `None` if there isn't one. If it isn't `None`, the username is taken, and the route stops with a 400.
+- `User(username=..., hashed_password=hash_password(body.password))` — the plain password is hashed right here, before it ever reaches the model, so the real password is never stored anywhere.
+- `db.add(user)` / `await db.commit()` / `await db.refresh(user)` — the same three steps as doc 04's `create_account`.
+- `return {"id": user.id, "username": user.username}` — a hand-built dict with only the two safe fields.
 
 Note the response only ever returns `id` and `username` — never `hashed_password`, even though it's a real column on the model. Nothing forces that; it's simply that the handler builds its own plain dict instead of returning the ORM object with a `response_model` that happens to include the hash.
 
@@ -142,6 +160,16 @@ def create_access_token(data: dict, expires_delta: datetime.timedelta | None = N
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
 ```
 
+What each part does:
+
+- `SECRET_KEY` — the key used to sign every token. Anyone who has it can create valid tokens, which is why its own value says "do not use in production" (doc 10 moves it out of the code and into settings).
+- `ALGORITHM = "HS256"` — the signing method: HMAC with SHA-256, a signature made with one shared secret key.
+- `ACCESS_TOKEN_EXPIRE_MINUTES = 30` — how long a token stays valid when the caller doesn't ask for anything else.
+- `to_encode = data.copy()` — works on a copy so the caller's own dict isn't changed. Checked for real: after the call, the original `{"sub": "ani"}` is untouched.
+- `expire = datetime.datetime.now(datetime.timezone.utc) + (expires_delta or ...)` — the expiry time: now, in UTC, plus either the caller's own `expires_delta` (section 4 passes 1 second to prove expiry) or the 30-minute default.
+- `to_encode["exp"] = expire` — `exp` is the standard JWT name for the expiry time. PyJWT turns the `datetime` into a plain Unix timestamp number when it encodes (checked: it decodes back as an `int`), and rejects the token once that time has passed.
+- `jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)` — builds the three-part token and signs it. It returns a plain string.
+
 ```python
 # app/routers/auth.py
 @router.post("/token", response_model=Token)
@@ -158,6 +186,14 @@ async def login(form_data: OAuth2PasswordRequestForm = Depends(), db: AsyncSessi
     access_token = create_access_token(data={"sub": user.username})
     return Token(access_token=access_token)
 ```
+
+What each part does:
+
+- `form_data: OAuth2PasswordRequestForm = Depends()` — reads `username` and `password` from form fields, not JSON (why is explained just below). Checked for real: sending the same two values as a JSON body instead gets a `422`.
+- `select(User).where(User.username == form_data.username)` and `scalar_one_or_none()` — finds the user, or `None`.
+- `if user is None or not verify_password(...)` — one check for both failures: no such user, or wrong password. Both get the same `401` message on purpose, as the comment in the code explains.
+- `create_access_token(data={"sub": user.username})` — `sub` ("subject") is the standard JWT name for who the token is about. Here it's the username, which `get_current_user` reads back later.
+- `return Token(access_token=access_token)` — sends the token back in the `Token` response model's shape.
 
 Why `OAuth2PasswordRequestForm` instead of a normal Pydantic JSON body: the OAuth2 "password" grant is a published standard, and the standard specifies the token endpoint receives `application/x-www-form-urlencoded` fields literally named `username` and `password` — FastAPI's `OAuth2PasswordRequestForm` parses exactly that shape. It's not a FastAPI preference; it's what makes `/token` interoperable with any standard OAuth2 client (including the "Authorize" button Swagger UI itself generates once `OAuth2PasswordBearer` is in play, in section 4 below).
 
@@ -251,6 +287,17 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: AsyncSession
         raise credentials_error
     return user
 ```
+
+What each part does:
+
+- `oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/token")` — does two jobs. Used as a dependency, it pulls the token out of the `Authorization: Bearer <token>` header and hands it over as a plain string. And `tokenUrl="/token"` tells Swagger UI where to log in for its "Authorize" button (checked: it appears in the app's OpenAPI spec as an OAuth2 password flow pointing at `/token`).
+- `token: str = Depends(oauth2_scheme)` — if the header is missing, `oauth2_scheme` itself answers `401 {"detail": "Not authenticated"}` and this function never runs (checked for real).
+- `credentials_error = HTTPException(...)` — one ready-made 401, reused for every "something's wrong with this token" case below.
+- `payload = decode_access_token(token)` — a small helper in `app/security.py` (its code isn't shown in this doc) that checks the token's signature and expiry with the same `SECRET_KEY` and `ALGORITHM`, and gives back the payload. When the check fails, PyJWT's own error comes out of it, which is why the two `except` clauses name PyJWT's exception types.
+- `except jwt.ExpiredSignatureError:` — a token whose `exp` has passed gets its own message, `"Token has expired"`.
+- `except jwt.InvalidTokenError:` — any other bad token (garbage, a tampered signature) gets the generic `credentials_error`. The order of these two clauses matters, explained below the expiry test.
+- `payload.get("sub")` — the username that `/token` put in. No `sub` means this isn't a token this app issued, so `credentials_error`.
+- The final `select(User)...` — makes sure that user still exists. If not, `credentials_error`; if so, the `User` is returned, and the route receives it as `current_user`.
 
 Wired onto account creation:
 
