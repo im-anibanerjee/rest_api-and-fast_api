@@ -126,16 +126,28 @@ The damage: while *anyone* is waiting on that weather call, `/health` stops answ
 
 ### Technical deep dive — the freeze, made visible and measured for real
 
-**Step 1: watching the event loop freeze.** The smallest possible proof, plain Python, no FastAPI. A `ticker` task prints a line every half second — as long as those lines keep coming, the event loop is free. Then a second task starts some slow work 0.6 seconds in, done three different ways:
+**Step 1: watching the event loop freeze.** The smallest possible proof: plain Python, no FastAPI. A `ticker` task prints a line every half second, 8 times. As long as those lines keep coming on time, the event loop is free. A second task, `job`, waits 0.6 seconds and then does a 2-second piece of slow work, done three different ways.
+
+**The complete file, exactly as it was run** (saved as `ticker_demo.py`):
 
 ```python
 import asyncio
+import sys
 import time
+
+START = time.perf_counter()
+
+def now():
+    '''
+    returns seconds passed since the program started
+    used only to stamp each printed line with a time
+    '''
+    return f"{time.perf_counter() - START:4.1f}s"
 
 async def ticker():
     '''
     a tiny "still alive" task
-    prints every 0.5 seconds
+    prints every 0.5 seconds, 8 times in total
     if these prints stop, the event loop is frozen
     '''
     for _ in range(8):
@@ -154,6 +166,7 @@ async def job_blocking():
     the bug
     calls the slow function directly inside async code
     '''
+    print(f"[{now()}] job: started, first waiting 0.6s (await asyncio.sleep)")
     await asyncio.sleep(0.6)
     print(f"[{now()}] job: starting slow work WITH time.sleep (blocking)")
     slow_report_blocking()
@@ -164,6 +177,7 @@ async def job_await():
     fix one
     use something built to be awaited
     '''
+    print(f"[{now()}] job: started, first waiting 0.6s (await asyncio.sleep)")
     await asyncio.sleep(0.6)
     print(f"[{now()}] job: starting slow work WITH await asyncio.sleep")
     await asyncio.sleep(2)
@@ -176,34 +190,90 @@ async def job_to_thread():
     asyncio.to_thread runs it in a separate worker thread
     the event loop only awaits the result
     '''
+    print(f"[{now()}] job: started, first waiting 0.6s (await asyncio.sleep)")
     await asyncio.sleep(0.6)
     print(f"[{now()}] job: handing slow blocking work to a worker thread (asyncio.to_thread)")
     await asyncio.to_thread(slow_report_blocking)
     print(f"[{now()}] job: done")
 
-# each version is run as: asyncio.gather(ticker(), job_xxx())
-# now() prints seconds since start
+async def main(job):
+    '''
+    starts the clock
+    runs ticker and the chosen job together with gather
+    gather only returns when both of them have finished
+    '''
+    global START
+    START = time.perf_counter()
+    await asyncio.gather(ticker(), job())
+    print(f"[{now()}] gather finished - both ticker and job are done")
+
+if __name__ == "__main__":
+    '''
+    picks which job to run from the command line word
+    asyncio.run starts the event loop, runs main, then shuts the loop down
+    '''
+    jobs = {"blocking": job_blocking, "await": job_await, "to_thread": job_to_thread}
+    asyncio.run(main(jobs[sys.argv[1]]))
 ```
 
-Real output, the blocking version:
+**How it was run.** The same file was run three times from a terminal, once per version. The word at the end picks which `job` function gets used:
+
+```
+python ticker_demo.py blocking
+python ticker_demo.py await
+python ticker_demo.py to_thread
+```
+
+**What `asyncio.run` and `asyncio.gather` actually do.** `asyncio.run(main(...))` is the on switch: it creates the event loop (the one worker), runs `main` on it, and turns the loop off when `main` is finished. Inside `main`, `asyncio.gather(ticker(), job())` takes the two async functions, turns each one into a **task** (a piece of work the event loop keeps track of and switches between), starts them in the order they're written (`ticker` first, then `job`), and then waits until **both** tasks have completely finished. Only then does the line after it, `gather finished`, run. `gather` doesn't create any new workers or threads. It just hands two tasks to the same one event loop.
+
+**Two rules for reading every output below:**
+
+1. The event loop runs **only one piece of code at a time**. `ticker` and `job` never truly run at the same instant. The loop switches between them.
+2. A task gives control back to the loop **only** at an `await` (or when the function ends). Between two `await`s, a task keeps the loop all to itself, no matter how long that takes.
+
+In call-center terms: the event loop is the one agent, `ticker` is a caller the agent has promised to say "still here" to every half second, and `job` is a second caller with a slow request.
+
+**Version 1: `python ticker_demo.py blocking` (the bug). Entire real output:**
 
 ```
 [ 0.0s] tick - event loop is free
+[ 0.0s] job: started, first waiting 0.6s (await asyncio.sleep)
 [ 0.5s] tick - event loop is free
 [ 0.6s] job: starting slow work WITH time.sleep (blocking)
 [ 2.6s] job: done
 [ 2.6s] tick - event loop is free
 [ 3.1s] tick - event loop is free
 [ 3.6s] tick - event loop is free
-...
+[ 4.1s] tick - event loop is free
+[ 4.6s] tick - event loop is free
+[ 5.1s] tick - event loop is free
+[ 5.6s] gather finished - both ticker and job are done
 ```
 
-Look at the gap between `0.5s` and `2.6s`: **no ticks at all for two full seconds.** The ticker didn't do anything wrong — it was ready to tick at 1.0s, 1.5s, 2.0s — but the one event-loop worker was inside `time.sleep(2)` the entire time and never came back to it. That gap *is* "every other request freezes too", printed on screen.
+What happened, step by step:
 
-Real output, the `await asyncio.sleep` version and the `asyncio.to_thread` version (both identical in timing):
+| Time | Who is running | What happens | Printed |
+|---|---|---|---|
+| 0.0s | `ticker` | `gather` starts `ticker` first. It prints tick #1, then hits `await asyncio.sleep(0.5)`: "wake me at 0.5s". It hands control back to the loop. | `[ 0.0s] tick` |
+| 0.0s | `job` | The loop starts `job` next. It prints "started", then hits `await asyncio.sleep(0.6)`: "wake me at 0.6s". It hands control back. | `[ 0.0s] job: started…` |
+| 0.0s–0.5s | nobody | Both tasks are asleep. The loop just waits for the next alarm. | — |
+| 0.5s | `ticker` | Its alarm goes off. It prints tick #2 and goes back to sleep: "wake me at 1.0s". | `[ 0.5s] tick` |
+| 0.6s | `job` | Its alarm goes off. It prints "starting slow work", then calls `slow_report_blocking()`, which runs `time.sleep(2)`. There is **no `await`** here, so `job` never hands control back. The loop is now stuck inside this call. | `[ 0.6s] job: starting slow work…` |
+| 1.0s, 1.5s, 2.0s | nobody can | `ticker`'s alarm went off at 1.0s, but the loop is still inside `time.sleep(2)` and cannot wake it. These ticks never happen. | *(nothing)* |
+| 2.6s | `job` | `time.sleep(2)` finally returns. `job` carries straight on (there's no `await` in between), prints "done", and the function ends. Only now does control go back to the loop. | `[ 2.6s] job: done` |
+| 2.6s | `ticker` | The loop sees `ticker`'s alarm is 1.6 seconds overdue and wakes it. It prints tick #3 and sleeps until 3.1s. | `[ 2.6s] tick` |
+| 3.1s–5.1s | `ticker` | Nothing is in the way any more, so ticks #4 to #8 come every 0.5s. | `[ 3.1s]` … `[ 5.1s] tick` |
+| 5.6s | `main` | `ticker`'s last sleep ends, its `for` loop is over, and it finishes. Both tasks are done, so `gather` returns and `main` prints. | `[ 5.6s] gather finished…` |
+
+Look at the gap between `0.5s` and `2.6s`: **no ticks at all for two full seconds.** The ticker didn't do anything wrong. It was ready to tick at 1.0s, 1.5s and 2.0s, but the one event-loop worker was inside `time.sleep(2)` the entire time and never came back to it. That gap *is* "every other request freezes too", printed on screen.
+
+Two more details in this output are worth noticing. First, `job: done` prints **before** the 2.6s tick. That's rule 2: after `time.sleep(2)` returns, `job` still has the loop to itself until it reaches an `await` or ends, so it finishes first. Second, the missed ticks are **not made up afterwards**: there's only one tick at 2.6s, not three in a row. `ticker` only ever has one alarm set at a time, so the ticks for 1.0s, 1.5s and 2.0s are simply lost, and every tick after that is pushed 1.6 seconds later. That's why this version ends at **5.6s** instead of 4.0s.
+
+**Version 2: `python ticker_demo.py await` (fix one). Entire real output:**
 
 ```
 [ 0.0s] tick - event loop is free
+[ 0.0s] job: started, first waiting 0.6s (await asyncio.sleep)
 [ 0.5s] tick - event loop is free
 [ 0.6s] job: starting slow work WITH await asyncio.sleep
 [ 1.0s] tick - event loop is free
@@ -212,10 +282,30 @@ Real output, the `await asyncio.sleep` version and the `asyncio.to_thread` versi
 [ 2.5s] tick - event loop is free
 [ 2.6s] job: done
 [ 3.0s] tick - event loop is free
+[ 3.5s] tick - event loop is free
+[ 4.0s] gather finished - both ticker and job are done
 ```
+
+What happened, step by step:
+
+| Time | Who is running | What happens | Printed |
+|---|---|---|---|
+| 0.0s | `ticker` | Prints tick #1, then `await asyncio.sleep(0.5)`: "wake me at 0.5s". It hands control back. | `[ 0.0s] tick` |
+| 0.0s | `job` | Prints "started", then `await asyncio.sleep(0.6)`: "wake me at 0.6s". It hands control back. | `[ 0.0s] job: started…` |
+| 0.5s | `ticker` | Prints tick #2 and sleeps until 1.0s. | `[ 0.5s] tick` |
+| 0.6s | `job` | Prints "starting slow work", then `await asyncio.sleep(2)`: "wake me at 2.6s". Because this is an `await`, `job` hands control back **immediately**. The loop is free. | `[ 0.6s] job: starting slow work…` |
+| 1.0s, 1.5s, 2.0s, 2.5s | `ticker` | The loop is free, so every alarm is answered on time. Ticks #3 to #6. | `[ 1.0s]` … `[ 2.5s] tick` |
+| 2.6s | `job` | Its 2-second alarm goes off. It prints "done" and ends. | `[ 2.6s] job: done` |
+| 3.0s, 3.5s | `ticker` | Ticks #7 and #8. | `[ 3.0s]`, `[ 3.5s] tick` |
+| 4.0s | `main` | `ticker`'s last sleep ends and it finishes. Both are done, so `gather` returns. | `[ 4.0s] gather finished…` |
+
+The job still takes its full 2 seconds (from 0.6s to 2.6s), exactly like the bug. The only difference is that during those 2 seconds the loop kept answering `ticker` on time.
+
+**Version 3: `python ticker_demo.py to_thread` (fix two). Entire real output:**
 
 ```
 [ 0.0s] tick - event loop is free
+[ 0.0s] job: started, first waiting 0.6s (await asyncio.sleep)
 [ 0.5s] tick - event loop is free
 [ 0.6s] job: handing slow blocking work to a worker thread (asyncio.to_thread)
 [ 1.0s] tick - event loop is free
@@ -224,9 +314,21 @@ Real output, the `await asyncio.sleep` version and the `asyncio.to_thread` versi
 [ 2.5s] tick - event loop is free
 [ 2.6s] job: done
 [ 3.0s] tick - event loop is free
+[ 3.5s] tick - event loop is free
+[ 4.0s] gather finished - both ticker and job are done
 ```
 
-Same 2-second job, same start and finish times — but the ticks keep coming *during* the slow work. In the `to_thread` version, the slow function is the exact same blocking `time.sleep(2)` as the bug; the only difference is that it runs in a separate worker thread (the intern doing the basement trip) instead of on the event loop itself.
+Step by step, this is identical to version 2 except for one moment:
+
+| Time | Who is running | What happens | Printed |
+|---|---|---|---|
+| 0.6s | `job` | Prints "handing slow blocking work…", then `await asyncio.to_thread(slow_report_blocking)`. `to_thread` gives the exact same blocking function to a **separate worker thread** and `job` waits for it with `await`, so control goes straight back to the loop. | `[ 0.6s] job: handing…` |
+| 0.6s–2.6s | worker thread | The worker thread sits inside `time.sleep(2)`. That thread is stuck, but it isn't the event loop, so the loop keeps answering `ticker` at 1.0s, 1.5s, 2.0s and 2.5s. | ticks as in version 2 |
+| 2.6s | `job` | The worker thread finishes, the loop wakes `job`, and it prints "done". | `[ 2.6s] job: done` |
+
+Here the slow function is the exact same blocking `time.sleep(2)` as the bug. The only difference is *which* worker it blocks: an extra worker thread (the intern doing the basement trip) instead of the one event loop everybody depends on.
+
+**All three side by side:** the job always runs from 0.6s to 2.6s, because the slow work takes 2 seconds no matter what. What changes is whether `ticker` gets answered during those 2 seconds. With the bug it doesn't: three ticks are lost and the whole program ends at 5.6s. With either fix it does: all 8 ticks arrive on time and the program ends at 4.0s.
 
 **Step 2: the same freeze inside a real FastAPI server.** A fake "outside weather company" was started on port 8101 that always takes 2 seconds to answer, and this app was started on port 8100:
 
