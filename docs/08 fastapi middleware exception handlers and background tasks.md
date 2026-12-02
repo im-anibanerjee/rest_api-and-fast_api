@@ -100,6 +100,16 @@ if from_acc.balance < transfer.amount:
     raise InsufficientFundsError(from_acc.id, transfer.amount, from_acc.balance)
 ```
 
+What each part does:
+
+- `class InsufficientFundsError(Exception):` — a plain Python exception, with no FastAPI import anywhere in it (its docstring explains why that's on purpose).
+- `self.account_id`, `self.requested`, `self.available` — saved on the exception so whoever catches it can read the details back.
+- `super().__init__(f"...")` — gives the exception its normal text message, the one you'd see in a traceback.
+- `@app.exception_handler(InsufficientFundsError)` — registers `insufficient_funds_handler` as the function FastAPI calls whenever this exception type escapes from any route.
+- `request` and `exc` — FastAPI passes in the request being handled and the exception object itself, so `exc.account_id`, `exc.requested` and `exc.available` are the values saved above.
+- `JSONResponse(status_code=422, content={...})` — builds the actual HTTP response by hand: the status code, and the JSON body the caller receives.
+- `if from_acc.balance < transfer.amount: raise InsufficientFundsError(...)` — the route only checks the rule and raises. It never builds an HTTP response itself.
+
 Real output — the same overdraft attempt from section 1, now rejected, with the account's real balance untouched afterward:
 
 ```
@@ -166,6 +176,19 @@ class RequestTimingMiddleware(BaseHTTPMiddleware):
 # app/main.py
 app.add_middleware(RequestTimingMiddleware)
 ```
+
+What each part does:
+
+- `class RequestTimingMiddleware(BaseHTTPMiddleware):` — Starlette's base class for "run some code around every request". You only fill in `dispatch`.
+- `async def dispatch(self, request, call_next):` — called once per request. `request` is the incoming request; `call_next` is the rest of the app.
+- `request_id = str(uuid.uuid4())` — a random, unique id for this one request.
+- `start = time.perf_counter()` — starts a stopwatch.
+- `response = await call_next(request)` — runs the rest of the app (routing, dependencies, the route itself) and waits for its response. Everything above this line runs *before* the route; everything below it runs *after*.
+- `duration_ms = (time.perf_counter() - start) * 1000` — how long that took, in milliseconds.
+- `response.headers["X-Request-ID"] = ...` and `response.headers["X-Process-Time-Ms"] = ...` — add two headers to the response before it goes back to the caller.
+- `print(...)` — one log line per request.
+- `return response` — hands the (now modified) response back out.
+- `app.add_middleware(RequestTimingMiddleware)` — the line that switches it on for the whole app.
 
 Real response headers from an ordinary `GET /accounts/3` call — two headers that didn't exist in any earlier doc, present on a route that has never heard of this middleware:
 
@@ -235,7 +258,13 @@ async def create_transfer(
     return {"status": "ok", "transfer": transfer.model_dump()}
 ```
 
-Worth noticing before the gotcha below: `write_audit_log` is a plain `def` function, not `async def`, and it calls plain blocking `time.sleep(1)` inside it — which, per doc 04's own lesson, would be exactly the event-loop-freezing bug if this were an `async def` route calling a blocking function directly. It isn't one here, and the reason is mechanical, not a coincidence: Starlette's `BackgroundTasks` checks whether the function you handed it is sync or async, and routes sync functions through the exact same thread pool a plain `def` route already runs in (confirmed directly from Starlette's own source: a sync background function is run via `run_in_threadpool`, the same mechanism `def` routes use; an `async def` one would instead be awaited directly on the event loop). So `write_audit_log` blocking for a full second is genuinely safe here — it's quietly running in its own thread, not on the shared event loop — but writing it as `async def` and keeping the blocking `time.sleep(1)` inside it would reintroduce doc 04's exact bug, just moved into a background task instead of a route.
+What each part does:
+
+- `write_audit_log(...)` — sleeps for 1 second on purpose (its docstring explains why), then appends one line with a UTC timestamp to `transfer_audit.log`.
+- `background_tasks: BackgroundTasks` — a parameter type FastAPI recognises and fills in by itself, with no `Depends(...)` needed: a list of jobs to run after the response is sent.
+- `background_tasks.add_task(write_audit_log, ...)` — queues the function plus its arguments. Nothing runs at this line; it runs after the response has gone out.
+- Why a plain `def` with a blocking `time.sleep(1)` is safe here — worth noticing before the gotcha below: `write_audit_log` is a plain `def` function, not `async def`, and it calls plain blocking `time.sleep(1)` inside it, which, per doc 04's own lesson, would be exactly the event-loop-freezing bug if this were an `async def` route calling a blocking function directly. It isn't one here, and the reason is mechanical, not a coincidence: Starlette's `BackgroundTasks` checks whether the function you handed it is sync or async, and routes sync functions through the exact same thread pool a plain `def` route already runs in (confirmed directly from Starlette's own source: a sync background function is run via `run_in_threadpool`, the same mechanism `def` routes use; an `async def` one would instead be awaited directly on the event loop).
+- What would bring the bug back — `write_audit_log` blocking for a full second is genuinely safe here, because it's quietly running in its own thread, not on the shared event loop. But writing it as `async def` and keeping the blocking `time.sleep(1)` inside it would reintroduce doc 04's exact bug, just moved into a background task instead of a route.
 
 **A real gotcha hit while trying to prove this**: the first attempt measured timing through `TestClient`, and the numbers didn't make sense — the route's own `POST /transfers` response claimed 6.32ms in the middleware's log line, but the Python-side stopwatch around the whole `client.post(...)` call measured 1010.9ms, suspiciously close to `write_audit_log`'s 1-second sleep. `TestClient` doesn't talk to the app over a real network socket — it drives the ASGI application in-process, and it waits for the *entire* ASGI call to finish, background tasks included, before handing the response back to test code. That makes `TestClient` genuinely the wrong tool to prove "the client doesn't wait for the background task" — by its own design, it does wait, even though a real client wouldn't.
 
