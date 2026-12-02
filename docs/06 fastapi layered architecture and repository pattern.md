@@ -53,7 +53,13 @@ Before anything about layers: what `@dataclass` itself is actually buying you he
 TypeError: Account() takes no arguments
 ```
 
-`@dataclass` reads those same three type-hinted lines and writes the boilerplate for you: a real `__init__(self, id, holder, balance)` that assigns each argument to `self`, a readable `__repr__` (so printing an instance shows `Account(id=1, holder='Ravi', balance=500.0)` instead of a bare memory address), and an `__eq__` that compares two instances field-by-field instead of by identity. Verified for real:
+What `@dataclass` writes for you, from those same three type-hinted lines:
+
+- `__init__(self, id, holder, balance)` — a real constructor that assigns each argument to `self`.
+- `__repr__` — a readable text form, so printing an instance shows `Account(id=1, holder='Ravi', balance=500.0)` instead of a bare memory address.
+- `__eq__` — compares two instances field-by-field instead of by identity.
+
+Verified for real:
 
 ```
 >>> a = Account(id=1, holder="Ravi", balance=500.0)
@@ -90,7 +96,10 @@ class AccountRepository(ABC):
     async def update_balance(self, account_id: int, new_balance: float) -> Account | None: ...
 ```
 
-Two small syntax things worth naming before moving on, since neither has come up before in this series: the bare `...` after each method's signature (`-> Account | None: ...`) is Python's literal `Ellipsis` object, commonly used exactly like this as a placeholder body meaning "no real implementation here" — it's valid, parseable Python, just like `pass` would be, but reads as "intentionally left blank, on purpose" rather than "an empty no-op." And `@abstractmethod` only has a real effect in combination with inheriting from `ABC` (as `AccountRepository` does) — together, they make Python itself refuse to create an instance of `AccountRepository()` directly, and refuse to create an instance of *any* subclass that doesn't override every single `@abstractmethod`, with a real `TypeError` at the moment you try. Verified directly:
+Two small syntax things worth naming before moving on, since neither has come up before in this series:
+
+- The bare `...` after each method's signature (`-> Account | None: ...`) — Python's literal `Ellipsis` object, commonly used exactly like this as a placeholder body meaning "no real implementation here". It's valid, parseable Python, just like `pass` would be, but reads as "intentionally left blank, on purpose" rather than "an empty no-op."
+- `@abstractmethod` together with inheriting from `ABC` — `@abstractmethod` only has a real effect in combination with inheriting from `ABC` (as `AccountRepository` does). Together, they make Python itself refuse to create an instance of `AccountRepository()` directly, and refuse to create an instance of *any* subclass that doesn't override every single `@abstractmethod`, with a real `TypeError` at the moment you try. Verified directly:
 
 ```
 >>> AccountRepository()
