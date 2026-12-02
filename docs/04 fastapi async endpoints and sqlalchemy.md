@@ -660,23 +660,175 @@ This is the actual point of an ORM like SQLAlchemy: your route code, your models
 
 **What "ORM" even means, before the code.** Every piece below is part of an **ORM** — short for **O**bject-**R**elational **M**apper. Strip the jargon down to what it's actually doing: a database table is rows and columns; Python code works in classes and objects. An ORM is the translation layer that lets you write `Account(holder="Ravi", balance=5000)` — an ordinary Python object — and have it become a real row in a real `accounts` table, and lets you write `account.balance` and have it mean "the `balance` column of that row," instead of you hand-writing `INSERT INTO accounts (holder, balance) VALUES (...)` and `SELECT balance FROM accounts WHERE id = ...` as raw SQL strings every time. SQLAlchemy is the specific ORM library doing that translation here. Nothing below is new magic on top of that one idea — a `class` maps to a table, a class attribute maps to a column, and an instance of that class maps to one row.
 
-**`app/models.py` — the ORM model.** `class Base(DeclarativeBase): pass` is SQLAlchemy's required starting point — every table you define has to inherit from some common `Base`, because that's how SQLAlchemy tracks "all the tables this app knows about" in one place (this is what `Base.metadata.create_all` in `main.py` actually walks, later). `class Account(Base)` then describes one table as a Python class: `__tablename__` is the literal table name in the database, and each `Mapped[...]` line is one column — `id: Mapped[int] = mapped_column(primary_key=True)` means "this column is called `id`, holds an integer, and is this table's primary key." This is the modern (SQLAlchemy 2.0) typed style — the type hint (`Mapped[int]`, `Mapped[str]`) is read by both SQLAlchemy (to know the column's Python type) and your editor/type checker (to know what `account.id` actually is), instead of the type living only inside `mapped_column(...)`'s arguments the way older SQLAlchemy code wrote it.
+Each piece below starts with the exact lines of code it's talking about (copied from the files above), followed by what each part of those lines does.
 
-**`DATABASE_URL` and `create_async_engine`.** The `engine` is SQLAlchemy's actual connection to the database — everything else (sessions, queries) ultimately goes through it. `create_async_engine` (not the older `create_engine`) specifically creates an *async-capable* engine — paired with an async driver (`asyncpg` for Postgres, `aiosqlite` for SQLite) named right inside the URL itself (`postgresql+asyncpg://...`), this is what makes `await db.execute(...)` and `await db.get(...)` possible at all later. Using the synchronous `create_engine` here, with a synchronous driver, inside `async def` routes would be exactly the `/slow-async-blocking` bug from section 1 — every database call would silently block the entire event loop.
+**1. `app/models.py` — the ORM model**
 
-**`async_sessionmaker(engine, ...)`.** A SQLAlchemy *session* is a single unit-of-work — a workspace for one request's worth of database operations (add this, query that, then commit or roll back all of it together). `async_sessionmaker` is a factory that produces a fresh session on demand; `expire_on_commit=False` means an object you just fetched or created stays readable after `commit()` without SQLAlchemy needing to re-fetch it from the database first — without this, reading `account.balance` right after `await db.commit()` in `update_balance` would trigger a surprise extra database round-trip just to re-read a value that hasn't actually gone stale.
+The code:
 
-**`async def get_db()` — now a real database session, not a log.** Mechanically this is the exact same shape as doc 03's `get_db` yield dependency (everything before `yield` is setup, everything after is teardown, guaranteed to run via the `async with` block) — but now what gets yielded is a genuine, live `AsyncSession` instead of a dict with a list in it. `async with SessionLocal() as session:` opens the session before `yield`, and closes it automatically the moment the `async with` block exits — which happens right after the request finishes, whether it succeeded or raised an error.
+```python
+class Base(DeclarativeBase):
+    pass
 
-**`async def get_account_or_404(account_id: int, db: AsyncSession = Depends(get_db))` — a dependency with its own dependency.** This is new since doc 03: a dependency function can itself declare `Depends(...)` in its own parameter list, exactly like a route function can. FastAPI resolves this the same way either way — before `get_account_or_404` can run, FastAPI first runs *its* dependency (`get_db`), hands the result in, and only then calls `get_account_or_404` itself. Dependencies chaining into other dependencies like this is completely ordinary in a real app — it's exactly how a 404-check dependency gets access to the same live database session the route itself is using, instead of needing its own separate, disconnected one.
 
-**`await db.get(Account, account_id)`.** This is SQLAlchemy's shorthand for "fetch one row by primary key" — equivalent to `select(Account).where(Account.id == account_id)`, just shorter to write for the single most common case. It returns either a real `Account` instance (an actual Python object, with real attributes) or `None` if no row has that id — which is exactly what the `if account is None:` check right after it is testing.
+class Account(Base):
+    __tablename__ = "accounts"
 
-**`select(Account).offset(...).limit(...)` and `result.scalars().all()` in `list_accounts`.** `select(Account)` builds a query object — SQLAlchemy's own Python representation of a `select * from accounts` statement, not a raw string — and `.offset(...)`/`.limit(...)` chain onto it the exact same way `OFFSET`/`LIMIT` would in SQL itself. `await db.execute(...)` actually runs it and gets back a `Result` object; `.scalars()` unwraps that into "just the `Account` objects themselves" (instead of a more generic row-of-columns shape), and `.all()` pulls every one of them into an actual Python list.
+    id: Mapped[int] = mapped_column(primary_key=True)
+    holder: Mapped[str] = mapped_column(String(50))
+    balance: Mapped[float] = mapped_column(Float)
+```
 
-**`db.add(account)` / `await db.commit()` / `await db.refresh(account)` in `create_account`.** `db.add(...)` stages a brand-new object to be inserted — it doesn't touch the database yet. `await db.commit()` is what actually sends the `INSERT` and makes it permanent. `await db.refresh(account)` re-reads the object's current state *from the database* afterward — specifically needed here because `id` is auto-generated by the database itself (SQLite/Postgres assign it on insert), so the Python object doesn't actually know its own `id` until you ask the database what it decided.
+What each part does:
 
-**`response_model=AccountOut` with `model_config = ConfigDict(from_attributes=True)`.** Every response model in docs 01-03 was built from a plain dict or a Pydantic model already shaped like the output. Here, every route returns a real SQLAlchemy `Account` object instead — and Pydantic, by default, only knows how to read dict-style data (`some_dict["holder"]`), not object attributes (`some_account.holder`). `from_attributes=True` is the one extra setting that tells Pydantic "also allow reading this model's fields off of a plain object's attributes" — without it, FastAPI would raise an error trying to serialize an `Account` ORM object through `AccountOut` at all.
+- `class Base(DeclarativeBase): pass` — SQLAlchemy's required starting point. Every table you define has to inherit from some common `Base`, because that's how SQLAlchemy tracks "all the tables this app knows about" in one place. (This is what `Base.metadata.create_all` in `main.py` actually walks, later.)
+- `class Account(Base)` — describes one table as a Python class.
+- `__tablename__ = "accounts"` — the literal table name in the database.
+- Each `Mapped[...]` line — one column. `id: Mapped[int] = mapped_column(primary_key=True)` means "this column is called `id`, holds an integer, and is this table's primary key."
+- The `Mapped[int]` / `Mapped[str]` type hints — this is the modern (SQLAlchemy 2.0) typed style. The type hint is read by both SQLAlchemy (to know the column's Python type) and your editor/type checker (to know what `account.id` actually is), instead of the type living only inside `mapped_column(...)`'s arguments the way older SQLAlchemy code wrote it.
+
+**2. `DATABASE_URL` and `create_async_engine`** (in `app/dependencies.py`)
+
+The code:
+
+```python
+DATABASE_URL = "postgresql+asyncpg://postgres:postgres@localhost/fastapi_demo"
+
+engine = create_async_engine(DATABASE_URL)
+```
+
+What each part does:
+
+- `engine` — SQLAlchemy's actual connection to the database. Everything else (sessions, queries) ultimately goes through it.
+- `create_async_engine` (not the older `create_engine`) — specifically creates an *async-capable* engine.
+- `+asyncpg` inside `DATABASE_URL` — names the async driver right inside the URL itself (`asyncpg` for Postgres, `aiosqlite` for SQLite). Paired with `create_async_engine`, this is what makes `await db.execute(...)` and `await db.get(...)` possible at all later.
+- Why it matters — using the synchronous `create_engine` here, with a synchronous driver, inside `async def` routes would be exactly the `/slow-async-blocking` bug from section 1: every database call would silently block the entire event loop.
+
+**3. `async_sessionmaker(engine, ...)`** (in `app/dependencies.py`)
+
+The code:
+
+```python
+SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
+```
+
+What each part does:
+
+- What a *session* is — a SQLAlchemy session is a single unit-of-work: a workspace for one request's worth of database operations (add this, query that, then commit or roll back all of it together).
+- `async_sessionmaker(...)` — a factory that produces a fresh session on demand. Calling `SessionLocal()` is how you ask it for one.
+- `expire_on_commit=False` — an object you just fetched or created stays readable after `commit()` without SQLAlchemy needing to re-fetch it from the database first. Without this, reading `account.balance` right after `await db.commit()` in `update_balance` would trigger a surprise extra database round-trip just to re-read a value that hasn't actually gone stale.
+
+**4. `async def get_db()` — now a real database session, not a log** (in `app/dependencies.py`)
+
+The code:
+
+```python
+async def get_db() -> AsyncGenerator[AsyncSession, None]:
+    async with SessionLocal() as session:
+        yield session
+```
+
+What each part does:
+
+- The overall shape — mechanically this is the exact same shape as doc 03's `get_db` yield dependency: everything before `yield` is setup, everything after is teardown, guaranteed to run via the `async with` block.
+- `yield session` — what gets yielded now is a genuine, live `AsyncSession`, instead of a dict with a list in it.
+- `async with SessionLocal() as session:` — opens the session before `yield`, and closes it automatically the moment the `async with` block exits. That happens right after the request finishes, whether it succeeded or raised an error.
+
+**5. `get_account_or_404` — a dependency with its own dependency** (in `app/dependencies.py`)
+
+The code:
+
+```python
+async def get_account_or_404(account_id: int, db: AsyncSession = Depends(get_db)):
+    from app.models import Account
+
+    account = await db.get(Account, account_id)
+    if account is None:
+        raise HTTPException(status_code=404, detail=f"Account {account_id} not found")
+    return account
+```
+
+What each part does:
+
+- `db: AsyncSession = Depends(get_db)` in its own parameter list — this is new since doc 03: a dependency function can itself declare `Depends(...)`, exactly like a route function can.
+- How FastAPI runs it — the same way either way. Before `get_account_or_404` can run, FastAPI first runs *its* dependency (`get_db`), hands the result in, and only then calls `get_account_or_404` itself.
+- Why this matters — dependencies chaining into other dependencies like this is completely ordinary in a real app. It's exactly how a 404-check dependency gets access to the same live database session the route itself is using, instead of needing its own separate, disconnected one.
+
+**6. `await db.get(Account, account_id)`** (in `get_account_or_404` above, and in `create_transfer`)
+
+The code:
+
+```python
+account = await db.get(Account, account_id)
+if account is None:
+    raise HTTPException(status_code=404, detail=f"Account {account_id} not found")
+```
+
+What each part does:
+
+- `db.get(Account, account_id)` — SQLAlchemy's shorthand for "fetch one row by primary key". It's equivalent to `select(Account).where(Account.id == account_id)`, just shorter to write for the single most common case.
+- What it returns — either a real `Account` instance (an actual Python object, with real attributes) or `None` if no row has that id.
+- `if account is None:` — this is exactly what the check right after it is testing.
+
+**7. `select(...)`, `.offset(...)`, `.limit(...)` and `.scalars().all()`** (in `list_accounts`, `app/routers/accounts.py`)
+
+The code:
+
+```python
+result = await db.execute(select(Account).offset(pagination.skip).limit(pagination.limit))
+return result.scalars().all()
+```
+
+What each part does:
+
+- `select(Account)` — builds a query object: SQLAlchemy's own Python representation of a `select * from accounts` statement, not a raw string.
+- `.offset(...)` / `.limit(...)` — chain onto it the exact same way `OFFSET` / `LIMIT` would in SQL itself.
+- `await db.execute(...)` — actually runs it and gets back a `Result` object.
+- `.scalars()` — unwraps that into "just the `Account` objects themselves" (instead of a more generic row-of-columns shape).
+- `.all()` — pulls every one of them into an actual Python list.
+
+**8. `db.add(...)` / `await db.commit()` / `await db.refresh(...)`** (in `create_account`, `app/routers/accounts.py`)
+
+The code:
+
+```python
+account = Account(holder=account_in.holder, balance=account_in.balance)
+db.add(account)
+await db.commit()
+await db.refresh(account)
+return account
+```
+
+What each part does:
+
+- `db.add(account)` — stages a brand-new object to be inserted. It doesn't touch the database yet.
+- `await db.commit()` — what actually sends the `INSERT` and makes it permanent.
+- `await db.refresh(account)` — re-reads the object's current state *from the database* afterward. It's specifically needed here because `id` is auto-generated by the database itself (SQLite/Postgres assign it on insert), so the Python object doesn't actually know its own `id` until you ask the database what it decided.
+
+**9. `response_model=AccountOut` with `from_attributes=True`** (in `app/routers/accounts.py`)
+
+The code:
+
+```python
+class AccountOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    holder: str
+    balance: float
+
+
+@router.get("/{account_id}", response_model=AccountOut)
+async def get_account(account: Account = Depends(get_account_or_404)):
+    return account
+```
+
+What each part does:
+
+- What's different from docs 01–03 — every response model there was built from a plain dict or a Pydantic model already shaped like the output. Here, every route returns a real SQLAlchemy `Account` object instead.
+- The problem — Pydantic, by default, only knows how to read dict-style data (`some_dict["holder"]`), not object attributes (`some_account.holder`).
+- `model_config = ConfigDict(from_attributes=True)` — the one extra setting that tells Pydantic "also allow reading this model's fields off of a plain object's attributes".
+- Without it — FastAPI would raise an error trying to serialize an `Account` ORM object through `AccountOut` at all.
 
 **`app/main.py` — the `lifespan` function, explained from scratch.** This is the one piece of `main.py` that isn't about routes at all:
 
