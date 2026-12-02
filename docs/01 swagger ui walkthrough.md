@@ -220,7 +220,12 @@ Look closely at the Parameters table here: alongside the required `account_id` p
 def divide_balance(account_id:int, payload:Bonus, staus_code=201):
 ```
 
-`staus_code` (missing the `t`) was clearly meant to be `status_code` — but because it's spelled this way and given a plain default (`=201`, with no type hint and no `Field`/`Query` wrapper), FastAPI can't recognize it as the thing that sets your response's actual status code. Instead, FastAPI falls back to its default rule for any untyped, non-body parameter: treat it as an **optional query parameter** anyone calling this endpoint could pass in the URL, like `?staus_code=999` — and the function never even reads the value, so it does nothing either way. It is genuinely harmless (nothing breaks because of it), but it's dead, misleading surface area on your API: someone reading this Swagger page would reasonably assume passing `staus_code` changes something, and it doesn't. The actual status code (`201`) is set correctly elsewhere, by the real `status_code=201` argument on `@app.post(...)` itself.
+What each part does:
+
+- `staus_code=201` — a function parameter with a plain default (`=201`), no type hint and no `Field`/`Query` wrapper. FastAPI's default rule for any non-body parameter like this is: treat it as an **optional query parameter** anyone calling this endpoint could pass in the URL, like `?staus_code=999`. That's exactly the extra row Swagger is showing.
+- The function never reads it — so the value does nothing either way. It is genuinely harmless (nothing breaks because of it), but it's dead, misleading surface area on your API: someone reading this Swagger page would reasonably assume passing `staus_code` changes something, and it doesn't.
+- The spelling isn't really the problem — it was clearly meant to be `status_code`, but checked for real: even spelled correctly as `status_code=201` *inside the function's parameters*, FastAPI still treats it as just another optional query parameter. It shows up in Swagger as a `status_code` query row, and the response is still `200` whether or not you pass `?status_code=999`. A function parameter never sets the response's status code.
+- Where the status code really comes from — only the `status_code=201` argument on the decorator itself, `@app.post(..., status_code=201)`, which your route already has. So the parameter can simply be deleted.
 
 ### DELETE /accounts/{account_id}
 
