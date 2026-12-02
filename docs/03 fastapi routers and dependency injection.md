@@ -159,7 +159,11 @@ app.include_router(build_accounts_router("internal"), prefix="/internal/accounts
 app.include_router(build_accounts_router("external"), prefix="/external/accounts", tags=["external-accounts"])
 ```
 
-`build_accounts_router("internal")` and `build_accounts_router("external")` each call `APIRouter()` fresh and get back a genuinely separate router object — not the same one reused, unlike pattern A. The `if audience == "internal":` block makes the earlier "extra route" idea literal: `GET /_debug/raw` is defined *only inside that `if`*, so it simply does not exist as a route at all when `build_accounts_router` runs with `"external"` — not hidden, not blocked by a permission check, just never registered in the first place.
+What each part does:
+
+- `build_accounts_router("internal")` and `build_accounts_router("external")` — each call `APIRouter()` fresh and get back a genuinely separate router object, not the same one reused (unlike pattern A).
+- `if audience == "internal":` — makes the earlier "extra route" idea literal: `GET /_debug/raw` is defined *only inside that `if`*.
+- What that means for the external router — that route simply does not exist at all when `build_accounts_router` runs with `"external"`. Not hidden, not blocked by a permission check, just never registered in the first place.
 
 Here is what that actually produces, captured from the real, live `/docs` page of exactly this running code:
 
@@ -823,7 +827,11 @@ status: 422
 
 That `detail` body is FastAPI's own validation-error format — `loc` names exactly which parameter failed (`"query", "limit"`), and `msg`/`ctx` say exactly why. Nothing inside `Pagination.__init__` produced this; the class is never even called.
 
-With the basics settled, here's the part about *when* each piece actually runs. `Depends()` with no argument and `Depends(Pagination)` (explicitly passing the class) do the same thing when the parameter is also type-hinted as `Pagination` — the bare form is shorthand that reads the callable off the type hint instead of making you repeat it. This only works because `Pagination.__init__` itself looks exactly like a route function signature to FastAPI: a plain `skip: int = 0` pulled from the query string, and `limit: int = Query(default=10, le=100)` with FastAPI's own validation applied before `Pagination` is even constructed — if someone requests `limit=500`, FastAPI rejects it with a 422 before `Pagination.__init__` runs at all (exactly the output above), because the `le=100` constraint is checked at the parameter-resolution stage, not inside your class.
+With the basics settled, here's the part about *when* each piece actually runs:
+
+- `Depends()` with no argument vs. `Depends(Pagination)` — they do the same thing when the parameter is also type-hinted as `Pagination`. The bare form is shorthand that reads the callable off the type hint instead of making you repeat it.
+- Why that works — `Pagination.__init__` itself looks exactly like a route function signature to FastAPI: a plain `skip: int = 0` pulled from the query string, and `limit: int = Query(default=10, le=100)` with FastAPI's own validation applied before `Pagination` is even constructed.
+- When the `le=100` check happens — if someone requests `limit=500`, FastAPI rejects it with a 422 before `Pagination.__init__` runs at all (exactly the output above), because the `le=100` constraint is checked at the parameter-resolution stage, not inside your class.
 
 ### Connecting back
 Reach for a class dependency specifically when a dependency's "result" is naturally more than one related value that travel together — pagination (skip + limit), a date range (start + end), a set of filters. A single value with no related fields is usually clearer as a plain function dependency like `get_account_or_404`.
