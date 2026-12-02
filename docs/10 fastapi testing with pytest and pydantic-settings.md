@@ -41,6 +41,15 @@ class Settings(BaseSettings):
 settings = Settings()
 ```
 
+What each part does:
+
+- `class Settings(BaseSettings):` — `BaseSettings` is a Pydantic model that fills its fields from environment variables instead of from a request body. Each field name matches an environment variable of the same name in capitals: `database_url` is read from `DATABASE_URL`, `valid_api_key` from `VALID_API_KEY`, and so on.
+- Each `= ...` value — the default, used only when no environment variable (and no `.env` entry) gives that setting a value.
+- The type on each field (`str`, `int`, `bool`) — environment variables are always text, so Pydantic converts them. Checked for real: `TESTING=true` arrives as the Python value `True`; a value that can't be converted fails loudly (section 2).
+- `env_file=".env"` — also reads settings from a `.env` file in the folder the app is started from. Checked for real: when both exist, the environment variable wins over the `.env` file.
+- `extra="ignore"` — any line in `.env` that doesn't match a field is simply skipped. Checked for real: without it, an unknown `.env` line like `SOMETHING_UNKNOWN=x` makes `Settings()` fail with `Extra inputs are not permitted`.
+- `settings = Settings()` — builds the one shared settings object, once, when this file is first imported ("Connecting back" below explains why that timing matters).
+
 `dependencies.py` and `security.py` were updated to import `settings` and use `settings.database_url`, `settings.valid_api_key`, `settings.secret_key`, etc., instead of the old module-level literals — nothing else about their logic changed.
 
 Real proof that an environment variable actually overrides the default, with no code change:
@@ -126,9 +135,23 @@ from app.main import app
 from app.models import Base
 ```
 
-Before going any further: every test shown from here on takes `client` (and some take `auth_headers`) as a plain function parameter — `def test_create_account(client):`, `def test_transfer_rejects_insufficient_funds(client, auth_headers):` — without either one ever being imported. That's not an oversight to read past; it's the entire mechanism this section depends on, so it's worth naming directly. A **pytest fixture** is just a function decorated with `@pytest.fixture`. Nothing automatically runs it — it runs only when some test function (or another fixture) declares a parameter with *that exact name*. Pytest inspects every test's parameter list, matches each name against its registry of known fixtures, calls the matching fixture function, and hands the test whatever that fixture returns (or, as below, `yield`s). This is the same shape of idea as doc 03's `Depends(...)` — a parameter tells the framework what's needed, and the framework decides how to actually construct it — just one layer up: FastAPI's `Depends()` injects into a *route function* at request time, while pytest's fixture matching injects into a *test function* at test-collection time. Neither the route nor the test calls the dependency/fixture itself; both just declare they need one, by name.
+Before going any further: every test shown from here on takes `client` (and some take `auth_headers`) as a plain function parameter — `def test_create_account(client):`, `def test_transfer_rejects_insufficient_funds(client, auth_headers):` — without either one ever being imported. That's not an oversight to read past; it's the entire mechanism this section depends on, so it's worth naming directly:
 
-`yield` is what makes a fixture able to clean up after itself, and `_clean_db` below (and the schema-creation fixture already described above) both use it: everything *before* `yield` is setup, the yielded value is what the test actually receives as its parameter, and everything *after* `yield` is teardown — code that runs once the test is finished, pass or fail, before pytest moves on to the next one. And `scope` controls *how often* that setup/teardown cycle happens: the default, `scope="function"` (what you get by leaving `scope` off entirely), reruns a fixture's full setup/teardown before and after *every single test*; `scope="session"` — what the schema-creation fixture above actually uses — runs its setup exactly once for the entire `pytest` run, and its teardown exactly once at the very end, with every test in between sharing that one same setup.
+- What a **pytest fixture** is — just a function decorated with `@pytest.fixture`.
+- When it runs — nothing automatically runs it. It runs only when some test function (or another fixture) declares a parameter with *that exact name*.
+- How pytest connects the two — pytest inspects every test's parameter list, matches each name against its registry of known fixtures, calls the matching fixture function, and hands the test whatever that fixture returns (or, as below, `yield`s).
+- The same idea as `Depends(...)` — this is the same shape of idea as doc 03's `Depends(...)`: a parameter tells the framework what's needed, and the framework decides how to actually construct it. It's just one layer up: FastAPI's `Depends()` injects into a *route function* at request time, while pytest's fixture matching injects into a *test function* at test-collection time. Neither the route nor the test calls the dependency/fixture itself; both just declare they need one, by name.
+
+`yield` is what makes a fixture able to clean up after itself, and `_clean_db` below (and the schema-creation fixture already described above) both use it:
+
+- Everything *before* `yield` — setup.
+- The yielded value — what the test actually receives as its parameter.
+- Everything *after* `yield` — teardown: code that runs once the test is finished, pass or fail, before pytest moves on to the next one.
+
+And `scope` controls *how often* that setup/teardown cycle happens:
+
+- `scope="function"` — the default (what you get by leaving `scope` off entirely). It reruns a fixture's full setup/teardown before and after *every single test*.
+- `scope="session"` — what the schema-creation fixture above actually uses. It runs its setup exactly once for the entire `pytest` run, and its teardown exactly once at the very end, with every test in between sharing that one same setup.
 
 Proven for real, with a small standalone fixture file built purely to make this visible (not part of this app, just pytest's own mechanics in isolation) — one session-scoped fixture, one ordinary function-scoped fixture, and one `autouse=True` fixture that no test ever names, run across two tests with `pytest -v -s`:
 
@@ -160,7 +183,13 @@ def client():
         yield c
 ```
 
-`with TestClient(app) as c:` — not a bare `TestClient(app)` — is doing real work here, not just style: entering that `with` block is what actually runs FastAPI's startup/shutdown lifespan events for each test, the exact mechanism doc 04's own `TestClient` lifespan gotcha was about. Wrapping it in a fixture, function-scoped (no `scope=` argument, so it defaults to rerunning per test), means every single test gets its own fresh client and its own fresh lifespan cycle, rather than one `TestClient` instance reused across the whole file. Run for real, in both directions, exactly like section 4's own order-independence proof:
+What each part does:
+
+- `@pytest.fixture` with no `scope=` — function-scoped, so it reruns for every test: every single test gets its own fresh client and its own fresh lifespan cycle, rather than one `TestClient` instance reused across the whole file.
+- `with TestClient(app) as c:` — not a bare `TestClient(app)`. This is doing real work, not just style: entering that `with` block is what actually runs FastAPI's startup/shutdown lifespan events for each test, the exact mechanism doc 04's own `TestClient` lifespan gotcha was about.
+- `yield c` — hands the client to the test; once the test finishes, the `with` block ends and the shutdown half runs.
+
+Run for real, in both directions, exactly like section 4's own order-independence proof:
 
 ```
 tests/test_accounts.py::test_create_account PASSED
@@ -208,6 +237,12 @@ from sqlalchemy.pool import NullPool
 _engine_kwargs = {"poolclass": NullPool} if settings.testing else {}
 engine = create_async_engine(settings.database_url, **_engine_kwargs)
 ```
+
+What each part does:
+
+- `{"poolclass": NullPool} if settings.testing else {}` — builds the extra engine options: under test, one option, `poolclass=NullPool`; otherwise, none at all.
+- `**_engine_kwargs` — unpacks that dict into keyword arguments, so this line becomes `create_async_engine(settings.database_url, poolclass=NullPool)` under test, and plain `create_async_engine(settings.database_url)` otherwise.
+- `NullPool` — a "pool" that never keeps a connection: each use opens a fresh one and closes it right after.
 
 With `TESTING=true` set (section 3's `conftest.py`), every test gets a fresh, un-pooled connection, scoped correctly to whatever event loop that particular test is running on. Production keeps normal connection pooling (`settings.testing` defaults to `False`) — this trade-off only applies to the test run itself.
 
@@ -258,6 +293,15 @@ def _clean_db():
     asyncio.run(_truncate())
     yield
 ```
+
+What each part does:
+
+- `@pytest.fixture(autouse=True)` — `autouse=True` means every test gets this fixture automatically, without naming it as a parameter.
+- `async def _truncate():` — the engine is async, so the cleanup itself has to be an async function.
+- `async with engine.begin() as conn:` — opens a connection and a transaction, committed when the block ends (the same pattern as doc 04's `lifespan`).
+- `TRUNCATE accounts, users RESTART IDENTITY CASCADE` — empties both tables in one statement; the two extra words are explained just below.
+- `asyncio.run(_truncate())` — the fixture itself is an ordinary `def`, so `asyncio.run` is what actually runs the async cleanup, start to finish, before the test begins.
+- `yield` — nothing to hand to the test; it just marks "setup done, run the test now".
 
 `RESTART IDENTITY` resets the auto-incrementing `id` sequences too — otherwise a test asserting `id == 1` would quietly depend on exactly how many accounts earlier tests had created, which is its own, subtler version of the same leakage problem.
 
