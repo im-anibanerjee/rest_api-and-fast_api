@@ -59,7 +59,11 @@ target_metadata = Base.metadata
 config.set_main_option("sqlalchemy.url", DATABASE_URL)
 ```
 
-`target_metadata = Base.metadata` is the critical line — it's what lets Alembic later *compare* "what the database currently has" against "what your `Account` model currently says," which is the whole mechanism behind autogenerating a migration at all. `config.set_main_option("sqlalchemy.url", DATABASE_URL)` points Alembic at the exact same database `app/dependencies.py` already connects to, by reusing that one constant instead of duplicating the connection string a second time in `alembic.ini`.
+What each part does:
+
+- `from app.models import Base` and `from app.dependencies import DATABASE_URL` — bring in the two things from this app that Alembic needs: the models, and the connection string.
+- `target_metadata = Base.metadata` — the critical line. It's what lets Alembic later *compare* "what the database currently has" against "what your `Account` model currently says," which is the whole mechanism behind autogenerating a migration at all.
+- `config.set_main_option("sqlalchemy.url", DATABASE_URL)` — points Alembic at the exact same database `app/dependencies.py` already connects to, by reusing that one constant instead of duplicating the connection string a second time in `alembic.ini`.
 
 ### Connecting back
 This setup step only happens once per project. After this, Alembic knows two things permanently: what your models currently say the schema should look like, and how to connect to the real database to check what it currently *actually* looks like — which is exactly the information `create_all` never had access to.
@@ -126,7 +130,12 @@ branch_labels = None
 depends_on = None
 ```
 
-`revision` is this migration file's own permanent ID. `down_revision` is the ID of the migration that has to be applied *immediately before this one* — `None` here means "this is the very first migration, nothing comes before it." Back in this app's own real run (not the separate illustrative one above), the first migration's `revision` is `ad74f6e82597` — the same ID already shown generated above and confirmed in `alembic_version` below — and the second migration generated later in this doc (section 4's `account_type` one) has its own `revision`, `5a459da3ef8a`, with `down_revision` set to `'ad74f6e82597'` — this app's own real downgrade log further down already proves that link directly: `Running downgrade 5a459da3ef8a -> ad74f6e82597` is Alembic literally reading that migration's own `down_revision` field and walking back along it.
+What each part does:
+
+- `revision` — this migration file's own permanent ID.
+- `down_revision` — the ID of the migration that has to be applied *immediately before this one*. `None` here means "this is the very first migration, nothing comes before it."
+- The same two fields in this app's own real run (not the separate illustrative one above) — the first migration's `revision` is `ad74f6e82597`, the same ID already shown generated above and confirmed in `alembic_version` below. The second migration generated later in this doc (section 4's `account_type` one) has its own `revision`, `5a459da3ef8a`, with `down_revision` set to `'ad74f6e82597'`.
+- Proof of that link — this app's own real downgrade log further down already proves it directly: `Running downgrade 5a459da3ef8a -> ad74f6e82597` is Alembic literally reading that migration's own `down_revision` field and walking back along it.
 
 Chain enough migrations together this way and you get exactly what a linked list is: each file points at the one before it via `down_revision`, so Alembic can always work out the one correct order to apply them in, no matter how many exist, just by following that chain from `None` forward. `alembic history` (used in the practice questions below) is simply Alembic printing that chain out for you to read.
 
