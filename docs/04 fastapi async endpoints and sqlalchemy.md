@@ -678,6 +678,124 @@ This is the actual point of an ORM like SQLAlchemy: your route code, your models
 
 **`response_model=AccountOut` with `model_config = ConfigDict(from_attributes=True)`.** Every response model in docs 01-03 was built from a plain dict or a Pydantic model already shaped like the output. Here, every route returns a real SQLAlchemy `Account` object instead — and Pydantic, by default, only knows how to read dict-style data (`some_dict["holder"]`), not object attributes (`some_account.holder`). `from_attributes=True` is the one extra setting that tells Pydantic "also allow reading this model's fields off of a plain object's attributes" — without it, FastAPI would raise an error trying to serialize an `Account` ORM object through `AccountOut` at all.
 
+**`app/main.py` — the `lifespan` function, explained from scratch.** This is the one piece of `main.py` that isn't about routes at all:
+
+```python
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    yield
+```
+
+### Simple version
+
+`lifespan` is the app's "opening and closing routine". Everything written **before** `yield` runs exactly once, when the app starts, before it accepts its very first request. Everything written **after** `yield` runs exactly once, when the app is shutting down. The `yield` itself stands for the whole time in between: the app is open and serving requests.
+
+In this app the opening routine does one job: make sure the `accounts` table exists in the database. `Base.metadata.create_all` looks at every model class (here only `Account`), checks whether its table is already in the database, and creates any that are missing. Without this, the very first request that tries to save an account would fail, because there would be no table to save it into. There's nothing after `yield` here, because this app has nothing to clean up when it closes.
+
+### Real-life example
+
+A shop's daily routine. Before the shutters go up in the morning, the shopkeeper checks that the shelves are in place and builds any shelf that's missing. That's the code before `yield`. Then the shop is open all day and customers come and go. That's the `yield`. At closing time the shopkeeper locks up. That would be code after `yield`. The shelves are checked only once each morning, not once per customer, and shelves that are already there are left alone, not torn down and rebuilt.
+
+### Real-world use case
+
+Anything an app needs ready *before* the first request, and only once: creating missing tables (this doc), opening a connection to a cache or message queue, loading a machine-learning model into memory, reading a big config file. The code after `yield` is where the matching clean-up goes: closing those connections, flushing logs. In a real production app, tables are normally created by Alembic migrations (doc 05) rather than `create_all`, because `create_all` only ever creates *missing* tables and never changes a table that already exists. For a learning app like this one, `create_all` at startup is the simplest way to make sure the table is there.
+
+### Technical deep dive — every line, proven for real
+
+- `@asynccontextmanager` (from Python's built-in `contextlib`) turns a function with one `yield` in it into something that can be "entered" and "exited", the same thing a `with` block does. Entering runs the code up to `yield`; exiting runs the code after it. FastAPI expects `lifespan` to be exactly this shape.
+- `async def lifespan(app: FastAPI)` — FastAPI calls this function itself and passes in the app object. You never call it yourself.
+- `async with engine.begin() as conn:` opens one connection from the engine and starts a transaction on it. When the `async with` block ends without an error, the transaction is committed (made permanent) and the connection is given back.
+- `await conn.run_sync(Base.metadata.create_all)` — `create_all` is an ordinary (non-async) SQLAlchemy function, and it doesn't know how to talk through an async connection. `run_sync` is SQLAlchemy's adapter: it hands `create_all` a connection it *can* use, while the actual database work still goes through the async driver. Calling `create_all` directly, without `run_sync`, fails for real:
+
+```
+Base.metadata.create_all(conn)   # conn is an AsyncConnection
+AttributeError: 'AsyncConnection' object has no attribute '_run_ddl_visitor'
+```
+
+- `yield` — the app is now open. FastAPI waits here for the whole life of the server.
+- `app = FastAPI(..., lifespan=lifespan)` — this is how FastAPI knows the function exists at all. Without `lifespan=lifespan`, it would never run.
+
+To see all of this happen, the same `lifespan` was run in a small SQLite copy of this app, with three `print` lines added and SQLAlchemy's `echo=True` setting switched on, which prints every SQL statement SQLAlchemy sends to the database:
+
+```python
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    print(">>> lifespan: startup code running (before yield)")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    print(">>> lifespan: startup finished, app now accepts requests")
+    yield
+    print(">>> lifespan: shutdown code running (after yield)")
+```
+
+Real server log, first start (no database file existed yet), then one `POST /accounts`, then Ctrl+C:
+
+```
+INFO:     Started server process [153]
+INFO:     Waiting for application startup.
+>>> lifespan: startup code running (before yield)
+2026-12-02 19:57:23,788 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-12-02 19:57:23,788 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("accounts")
+2026-12-02 19:57:23,788 INFO sqlalchemy.engine.Engine [raw sql] ()
+2026-12-02 19:57:23,789 INFO sqlalchemy.engine.Engine PRAGMA temp.table_info("accounts")
+2026-12-02 19:57:23,789 INFO sqlalchemy.engine.Engine [raw sql] ()
+2026-12-02 19:57:23,790 INFO sqlalchemy.engine.Engine
+CREATE TABLE accounts (
+    id INTEGER NOT NULL,
+    holder VARCHAR(50) NOT NULL,
+    balance DOUBLE NOT NULL,
+    PRIMARY KEY (id)
+)
+
+2026-12-02 19:57:23,790 INFO sqlalchemy.engine.Engine [no key 0.00018s] ()
+2026-12-02 19:57:23,792 INFO sqlalchemy.engine.Engine COMMIT
+>>> lifespan: startup finished, app now accepts requests
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8200 (Press CTRL+C to quit)
+2026-12-02 19:57:23,939 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-12-02 19:57:23,940 INFO sqlalchemy.engine.Engine INSERT INTO accounts (holder, balance) VALUES (?, ?)
+2026-12-02 19:57:23,940 INFO sqlalchemy.engine.Engine [generated in 0.00032s] ('Ravi', 5000.0)
+2026-12-02 19:57:23,941 INFO sqlalchemy.engine.Engine COMMIT
+2026-12-02 19:57:23,942 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-12-02 19:57:23,944 INFO sqlalchemy.engine.Engine SELECT accounts.id, accounts.holder, accounts.balance
+FROM accounts
+WHERE accounts.id = ?
+2026-12-02 19:57:23,944 INFO sqlalchemy.engine.Engine [generated in 0.00030s] (1,)
+2026-12-02 19:57:23,947 INFO sqlalchemy.engine.Engine ROLLBACK
+INFO:     127.0.0.1:40116 - "POST /accounts HTTP/1.1" 201 Created
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+>>> lifespan: shutdown code running (after yield)
+INFO:     Application shutdown complete.
+INFO:     Finished server process [153]
+```
+
+Reading it top to bottom: `Waiting for application startup.` is uvicorn calling `lifespan`. The two `PRAGMA ... table_info("accounts")` lines are `create_all` asking SQLite "does a table called `accounts` exist?" The answer was no, so it sent `CREATE TABLE accounts (...)`. The columns in that statement come straight from the `Account` model: `id` as the primary key, `holder VARCHAR(50)`, `balance`. `COMMIT` is `engine.begin()` making it permanent. Only after all of that does uvicorn print `Application startup complete.` and start accepting requests, which is why the `INSERT` that follows works. (The `ROLLBACK` near the end is only the session closing after the `SELECT` that `refresh` ran; nothing is undone, because the `INSERT` was already committed.) On Ctrl+C, uvicorn runs the code after `yield` before the process ends.
+
+Real server log, second start (the database file and the table already existed), then Ctrl+C:
+
+```
+INFO:     Started server process [159]
+INFO:     Waiting for application startup.
+>>> lifespan: startup code running (before yield)
+2026-12-02 19:57:26,483 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-12-02 19:57:26,484 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("accounts")
+2026-12-02 19:57:26,484 INFO sqlalchemy.engine.Engine [raw sql] ()
+2026-12-02 19:57:26,484 INFO sqlalchemy.engine.Engine COMMIT
+>>> lifespan: startup finished, app now accepts requests
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8200 (Press CTRL+C to quit)
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+>>> lifespan: shutdown code running (after yield)
+INFO:     Application shutdown complete.
+INFO:     Finished server process [159]
+```
+
+The same `PRAGMA` check ran, found the table, and **no** `CREATE TABLE` was sent. That's why running `create_all` on every startup is safe: it only fills in what's missing.
+
 ### Connecting back
 Nothing about *how routes work*, *how dependencies chain*, or *how validation happens* changed from doc 03 — every one of those mechanics is identical. What changed is what's sitting behind `Depends(get_db)`: a dict that lives only as long as the Python process, versus a real `AsyncSession` talking to a real database file (or server) that survives a restart. The entire rest of this doc is really just "now that the session is real, here's what you can actually do with it."
 
@@ -685,28 +803,100 @@ Nothing about *how routes work*, *how dependencies chain*, or *how validation ha
 
 ## 3. The TestClient gotcha this doc surfaced for real
 
-Worth calling out explicitly because it's a genuine, reproducible mistake, not a hypothetical one: the very first attempt to verify this app's code with `TestClient` failed with a real error —
+**Why this section is in a SQLAlchemy doc at all.** Every output shown in this doc was captured by sending requests with `TestClient`, and this is the first doc in the series where the app needs something set up *before* its first request: the `accounts` table, created by `lifespan` (explained at the end of section 2). In docs 01–03 the data lived in a Python dict, there was no `lifespan` at all, so it didn't matter how `TestClient` was used. The moment a real database arrived, it did. The very first attempt to verify this doc's code failed with a real error because of exactly that:
 
 ```
 sqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) relation "accounts" does not exist
 [SQL: INSERT INTO accounts (holder, balance) VALUES ($1::VARCHAR, $2::FLOAT) RETURNING accounts.id]
 ```
 
-(On SQLite the exact same mistake shows up as `sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) no such table: accounts` instead — different wording per engine, same root cause.)
+"Relation" is just Postgres's own word for a table, so this means "there is no table called `accounts`". On SQLite the exact same mistake shows up as `sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) no such table: accounts` instead — different wording per engine, same root cause.
 
-The cause: `app/main.py`'s `lifespan` function is what actually creates the `accounts` table (`Base.metadata.create_all`) — and FastAPI only runs `lifespan` startup code when `TestClient` is used as a **context manager**:
+### Simple version
+
+`TestClient` is a pretend browser that lives inside your Python code. It sends requests straight into your FastAPI app without starting a real server, which makes it handy for checking routes and writing tests.
+
+There are two ways to create one, and they are not the same:
+
+- `with TestClient(app) as client:` opens the app properly. Entering the `with` block runs the startup half of `lifespan` (creating the table); leaving the block runs the shutdown half.
+- `client = TestClient(app)` gives you a client that can send requests, but the app was never "opened", so `lifespan` never runs. The routes exist, but the table they need was never created, so the first request that touches the database fails.
+
+### Real-life example
+
+Back to the shop. `with TestClient(app)` is a test customer who comes in through the front door at opening time: the morning routine runs first, the shelves are there, then they shop. A plain `TestClient(app)` is a test customer let in through the back door before the shop was ever opened. The counters and the till (the routes) are all there, but nobody did the morning routine, so the shelf they ask for doesn't exist yet.
+
+### Real-world use case
+
+This mistake has a sneaky side that makes it easy to miss. If the database file already has the `accounts` table from an earlier run, the wrong version *works* on your own machine, because the table is already sitting there. It then fails on a teammate's laptop, or in an automated test run on a fresh database, where nothing has created the table yet. That's why doc 10's `client` test fixture is written as `with TestClient(app) as c:`, and why every request captured for this doc uses the `with` form.
+
+### Technical deep dive — both versions, run for real
+
+Same small SQLite app and the same `lifespan` with prints as at the end of section 2 (SQL echo switched off this time), starting each run with no database file.
+
+The wrong version:
 
 ```python
-# WRONG - lifespan never runs, table never gets created:
-client = TestClient(app)
-client.post("/accounts", json={...})   # OperationalError: no such table
+from fastapi.testclient import TestClient
+from app.main import app
 
-# RIGHT - entering the context manager triggers startup:
-with TestClient(app) as client:
-    client.post("/accounts", json={...})   # works
+client = TestClient(app)
+print("TestClient created (no with block)")
+r = client.post("/accounts", json={"holder": "Ravi", "balance": 5000})
+print(r.status_code, r.json())
 ```
 
-A plain `TestClient(app)` with no `with` block, or no explicit `.__enter__()`, silently skips every `@asynccontextmanager` `lifespan` function's startup code — the app object exists, the routes are registered, but nothing that `lifespan` was supposed to set up (here, the database tables) has actually happened yet. Every real request captured for this doc uses the `with TestClient(app) as client:` form specifically because of this.
+Real output (the start and the end; the middle is a long traceback):
+
+```
+TestClient created (no with block)
+Traceback (most recent call last):
+...
+sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) no such table: accounts
+[SQL: INSERT INTO accounts (holder, balance) VALUES (?, ?)]
+[parameters: ('Ravi', 5000.0)]
+(Background on this error at: https://sqlalche.me/e/21/e3q8)
+```
+
+Not a single `>>> lifespan` line was printed. Startup never ran, so `CREATE TABLE` was never sent, and the `INSERT` had no table to go into.
+
+The right version:
+
+```python
+from fastapi.testclient import TestClient
+from app.main import app
+
+with TestClient(app) as client:
+    print("inside the with block")
+    r = client.post("/accounts", json={"holder": "Ravi", "balance": 5000})
+    print(r.status_code, r.json())
+print("with block finished")
+```
+
+Real output:
+
+```
+>>> lifespan: startup code running (before yield)
+>>> lifespan: startup finished, app now accepts requests
+inside the with block
+201 {'id': 1, 'holder': 'Ravi', 'balance': 5000.0}
+>>> lifespan: shutdown code running (after yield)
+with block finished
+```
+
+The order of these lines is the whole explanation. Entering the `with` block ran the startup half of `lifespan` *first* (table created), then the code inside the block ran and the `POST` got a `201`, then leaving the block ran the shutdown half. Under the hood, entering the block (`TestClient.__enter__`) is what sends the app the "start up now" signal, the same signal uvicorn sends when a real server starts, and leaving it (`__exit__`) sends "shut down now", the same signal uvicorn sends on Ctrl+C.
+
+And the sneaky part, proven: running the wrong version again *after* the right version had already created the table:
+
+```
+TestClient created (no with block)
+201 {'id': 2, 'holder': 'Ravi', 'balance': 5000.0}
+```
+
+It "works", and `id` is `2` because the row from the previous run is still in the file. `lifespan` still never ran; the table was simply left over from before. On a fresh database, the same code fails again.
+
+### Connecting back
+
+`lifespan` is the shop's morning routine, and `with TestClient(app)` is the test customer who comes in through the front door after it. Nothing about routes, dependencies or SQLAlchemy queries is different between the two versions above; the only difference is whether the app was ever opened. That's why this section lives in the SQLAlchemy doc: a database table is the first thing in this series that has to exist before the first request, and `lifespan` is where this app creates it.
 
 ---
 
