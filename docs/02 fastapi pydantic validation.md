@@ -126,21 +126,116 @@ def create_transfer(transfer: TransferRequest):
 
 ### What every new piece is actually doing, and why you'd bother writing it
 
-`class AccountType(str, Enum):` creates a new type that can only ever be one of three exact values — `AccountType.checking`, `AccountType.savings`, or `AccountType.investment` — each backed by its matching string. Inheriting from both `str` and `Enum` (rather than just `Enum`) is a deliberate FastAPI/Pydantic convention: it means an `AccountType` value behaves like a real string everywhere a string is expected (it serializes to JSON as plain `"savings"`, not some special enum wrapper), while still giving you the safety of "only these three values are legal" everywhere it's used as a type hint.
+Each piece below starts with the exact lines of code it's talking about (copied from the file above), followed by what each part of those lines does.
 
-`class Address(BaseModel):` is a Pydantic model exactly like `AccountIn` — the fact that it's going to be used *inside* another model doesn't require any special syntax. `zip_code: str = Field(pattern=r"^\d{6}$")` adds a regular-expression constraint: the value must be exactly six digits, nothing more or less — `pattern` is just another keyword argument `Field(...)` accepts, alongside `ge`/`min_length`/`max_length` you already know from doc 01.
+**1. `AccountType` — an Enum of the allowed account types**
 
-`account_type: AccountType` on `AccountIn` is what actually turns the `Enum` from section 1 into a validation rule — Pydantic will accept only the three string values the enum defines, and reject anything else with a clear message listing what *is* allowed (shown in section 4 below).
+The code:
 
-`address: Address` is the nesting itself — a field typed as another `BaseModel` instead of a plain `str`/`int`/`float`. Nothing special is required to make this work: Pydantic recursively validates the nested object using `Address`'s own rules, the exact same way it validates `holder` or `balance` using their own rules.
+```python
+class AccountType(str, Enum):
+    checking = "checking"
+    savings = "savings"
+    investment = "investment"
+```
 
-`internal_notes: Optional[str] = None` declares a field that can be a string, or can be entirely absent/`None` — `Optional[str]` is shorthand for "`str` or `None`," and the `= None` default means the caller doesn't have to send this field at all. This field exists specifically to demonstrate something in section 6: it's perfectly fine for your *input* model to accept data that your *output* should never show back to the caller.
+What each part does:
 
-`class AccountOut(BaseModel):` is a second, separate model — same shape as the data you'd actually return, but with `internal_notes` left out entirely. This is the model that controls what the API's response *looks like*, independent of what `AccountIn` was willing to accept as input.
+- `class AccountType(str, Enum):` — creates a new type that can only ever be one of three exact values: `AccountType.checking`, `AccountType.savings`, or `AccountType.investment`, each backed by its matching string.
+- Why both `str` and `Enum` (rather than just `Enum`) — a deliberate FastAPI/Pydantic convention. It means an `AccountType` value behaves like a real string everywhere a string is expected (it serializes to JSON as plain `"savings"`, not some special enum wrapper), while still giving you the safety of "only these three values are legal" everywhere it's used as a type hint.
 
-`class StrictAccountIn(AccountIn):` reuses every field `AccountIn` already has (via plain Python inheritance — nothing Pydantic-specific here) and adds exactly one thing: `model_config = ConfigDict(extra="forbid")`. `model_config` is a special class attribute Pydantic looks for to configure a model's overall behavior (as opposed to a single field's behavior, which is what `Field(...)` is for) — `extra="forbid"` tells Pydantic to reject the whole request if it contains any field the model doesn't know about, instead of silently ignoring it (the default).
+**2. `Address` — a model that will live inside another model**
 
-`class TransferRequest(BaseModel):` is an ordinary model with three plain fields, plus one thing you haven't seen yet: `@model_validator(mode="after")` on `accounts_must_differ`. Unlike `@field_validator`, which only ever sees *one* field's value at a time, a `mode="after"` model validator runs once the whole model has already been built and gives you `self` — meaning this function can see every field at once (`self.from_account_id`, `self.to_account_id`) and check a rule that spans more than one of them. `return self` at the end matters for the same reason doc 01 flagged for `field_validator`: whatever a validator returns becomes the real result — a model validator in `mode="after"` has to return the (possibly modified) instance itself, not just "pass."
+The code:
+
+```python
+class Address(BaseModel):
+    city: str
+    state: str
+    zip_code: str = Field(pattern=r"^\d{6}$")
+```
+
+What each part does:
+
+- `class Address(BaseModel):` — a Pydantic model exactly like `AccountIn`. The fact that it's going to be used *inside* another model doesn't require any special syntax.
+- `zip_code: str = Field(pattern=r"^\d{6}$")` — adds a regular-expression constraint: the value must be exactly six digits, nothing more or less. `pattern` is just another keyword argument `Field(...)` accepts, alongside `ge`/`min_length`/`max_length` you already know from doc 01.
+
+**3. The three new fields on `AccountIn`**
+
+The code:
+
+```python
+class AccountIn(BaseModel):
+    ...
+    account_type: AccountType
+    address: Address
+    internal_notes: Optional[str] = None
+```
+
+What each part does:
+
+- `account_type: AccountType` — this is what actually turns the `AccountType` enum above into a validation rule. Pydantic will accept only the three string values the enum defines, and reject anything else with a clear message listing what *is* allowed (shown in section 4 below).
+- `address: Address` — the nesting itself: a field typed as another `BaseModel` instead of a plain `str`/`int`/`float`. Nothing special is required to make this work: Pydantic recursively validates the nested object using `Address`'s own rules, the exact same way it validates `holder` or `balance` using their own rules.
+- `internal_notes: Optional[str] = None` — declares a field that can be a string, or can be entirely absent/`None`. `Optional[str]` is shorthand for "`str` or `None`," and the `= None` default means the caller doesn't have to send this field at all.
+- Why `internal_notes` exists — specifically to demonstrate something in section 6: it's perfectly fine for your *input* model to accept data that your *output* should never show back to the caller.
+
+**4. `AccountOut` — what the response is allowed to look like**
+
+The code:
+
+```python
+class AccountOut(BaseModel):
+    id: int
+    holder: str
+    balance: float
+    account_type: AccountType
+    address: Address
+    # internal_notes is deliberately left out - it never leaves the server
+```
+
+What each part does:
+
+- `class AccountOut(BaseModel):` — a second, separate model: same shape as the data you'd actually return, but with `internal_notes` left out entirely.
+- What it controls — this is the model that controls what the API's response *looks like*, independent of what `AccountIn` was willing to accept as input.
+
+**5. `StrictAccountIn` — the same fields, but unknown fields are rejected**
+
+The code:
+
+```python
+class StrictAccountIn(AccountIn):
+    model_config = ConfigDict(extra="forbid")
+```
+
+What each part does:
+
+- `class StrictAccountIn(AccountIn):` — reuses every field `AccountIn` already has, via plain Python inheritance (nothing Pydantic-specific here), and adds exactly one thing.
+- `model_config = ConfigDict(...)` — that one thing. `model_config` is a special class attribute Pydantic looks for to configure a model's overall behavior (as opposed to a single field's behavior, which is what `Field(...)` is for).
+- `extra="forbid"` — tells Pydantic to reject the whole request if it contains any field the model doesn't know about, instead of silently ignoring it (the default).
+
+**6. `TransferRequest` — a rule that compares two fields**
+
+The code:
+
+```python
+class TransferRequest(BaseModel):
+    from_account_id: int
+    to_account_id: int
+    amount: float = Field(gt=0)
+
+    @model_validator(mode="after")
+    def accounts_must_differ(self):
+        if self.from_account_id == self.to_account_id:
+            raise ValueError("from_account_id and to_account_id must be different")
+        return self
+```
+
+What each part does:
+
+- `class TransferRequest(BaseModel):` and its three fields — an ordinary model with three plain fields, plus one thing you haven't seen yet.
+- `@model_validator(mode="after")` on `accounts_must_differ` — that new thing. Unlike `@field_validator`, which only ever sees *one* field's value at a time, a `mode="after"` model validator runs once the whole model has already been built and gives you `self`.
+- `self.from_account_id`, `self.to_account_id` — because it's handed `self`, this function can see every field at once and check a rule that spans more than one of them.
+- `return self` — matters for the same reason doc 01 flagged for `field_validator`: whatever a validator returns becomes the real result. A model validator in `mode="after"` has to return the (possibly modified) instance itself, not just "pass."
 
 > **Follow-up: explain this part in detail and in a simpler way** — "`@model_validator(mode="after")` on `accounts_must_differ`. Unlike `@field_validator`, which only ever sees one field's value at a time, a `mode="after"` model validator runs once the whole model has already been built and gives you `self` — meaning this function can see every field at once (`self.from_account_id`, `self.to_account_id`) and check a rule that spans more than one of them. `return self` at the end matters for the same reason doc 01 flagged for `field_validator`: whatever a validator returns becomes the real result — a model validator in `mode="after"` has to return the (possibly modified) instance itself, not just 'pass.'"
 >
@@ -187,9 +282,40 @@ def create_transfer(transfer: TransferRequest):
 > **Connecting back**
 > This is the exact same category of bug as interview question 7 below, and the exact same bug already hit for real on `@field_validator` in doc 01's Q2/Q4 (`return value` missing, field silently nulled). The pattern is identical both times: whatever a validator function returns becomes the real, final value Pydantic uses — not "pass/fail," an actual replacement value. `@field_validator` replaces one field's value with whatever it returns; `@model_validator(mode="after")` replaces the *entire object* with whatever it returns. Forgetting the return statement doesn't mean "the check didn't run" — it means "the check ran, and then quietly destroyed everything by returning `None` instead of the thing you actually wanted to keep."
 
-`@app.post("/accounts", status_code=201, response_model=AccountOut)` introduces `response_model=AccountOut` — this is the piece that actually enforces the `AccountOut`/`AccountIn` split. Even though the route's own `return new_account` includes every key from the input, FastAPI runs that return value back through `AccountOut` before sending it to the client, and `AccountOut` has no `internal_notes` field to put it in — so it's silently dropped. More on exactly why that matters in section 6.
+**7. `response_model=AccountOut` on `POST /accounts`**
 
-`@app.post("/accounts/strict", ...)` and `@app.post("/transfers")` are ordinary routes with no new mechanics of their own — they exist purely to give `StrictAccountIn` and `TransferRequest` something real to be called through.
+The code:
+
+```python
+@app.post("/accounts", status_code=201, response_model=AccountOut)
+def create_account(account: AccountIn):
+    ...
+    return new_account
+```
+
+What each part does:
+
+- `response_model=AccountOut` — the piece that actually enforces the `AccountOut`/`AccountIn` split. FastAPI runs whatever the route returns back through `AccountOut` before sending it to the client, and `AccountOut` has no `internal_notes` field to put it in — so anything by that name is silently dropped. More on exactly why that matters in section 6.
+- `return new_account` — one honest detail about this exact demo: the `new_account` dict built in this route never copies `internal_notes` in to begin with, so here `response_model` is a second safety net rather than the only thing removing it. Checked for real with a route whose returned dict *does* include `internal_notes`: with `response_model=AccountOut` the response was `{'id': 3, 'holder': 'Dev Patel', 'balance': 1200.0}`; without `response_model`, the exact same route sent `'internal_notes': 'flagged for KYC re-check'` back to the caller.
+
+**8. The other two routes**
+
+The code:
+
+```python
+@app.post("/accounts/strict", status_code=201)
+def create_account_strict(account: StrictAccountIn):
+    return {"accepted": account.model_dump()}
+
+
+@app.post("/transfers")
+def create_transfer(transfer: TransferRequest):
+    return {"status": "ok", "transfer": transfer.model_dump()}
+```
+
+What each part does:
+
+- `@app.post("/accounts/strict", ...)` and `@app.post("/transfers")` — ordinary routes with no new mechanics of their own. They exist purely to give `StrictAccountIn` and `TransferRequest` something real to be called through.
 
 ## 3. Nested models — one model inside another
 
@@ -429,7 +555,12 @@ from typing import Annotated
 balance: Annotated[float, Field(ge=0)]
 ```
 
-Both do exactly the same validation — `Annotated[float, Field(ge=0)]` is read as "this is a `float`, and here's some extra metadata (`Field(ge=0)`) attached to that type hint, rather than being its default value." The practical difference shows up with *default values*: using the `= Field(...)` style, a required field with no default looks like `balance: float = Field(ge=0)`, which can read a little oddly (it looks like it has a default, but doesn't). Using `Annotated`, you write `balance: Annotated[float, Field(ge=0)] = 0.0` for an *actual* default, keeping the constraint metadata and the default value visibly separate instead of both living inside the same `Field(...)` call. Either style is correct and you'll see both in real codebases — this doc keeps using the `= Field(...)` style throughout for consistency with doc 01, but recognizing `Annotated[...]` the moment you see it in someone else's code is worth having in your pocket.
+What each part does:
+
+- Both styles — do exactly the same validation.
+- `Annotated[float, Field(ge=0)]` — read as "this is a `float`, and here's some extra metadata (`Field(ge=0)`) attached to that type hint, rather than being its default value."
+- The practical difference: default values — using the `= Field(...)` style, a required field with no default looks like `balance: float = Field(ge=0)`, which can read a little oddly (it looks like it has a default, but doesn't). Using `Annotated`, you write `balance: Annotated[float, Field(ge=0)] = 0.0` for an *actual* default, keeping the constraint metadata and the default value visibly separate instead of both living inside the same `Field(...)` call.
+- Which one to use — either style is correct and you'll see both in real codebases. This doc keeps using the `= Field(...)` style throughout for consistency with doc 01, but recognizing `Annotated[...]` the moment you see it in someone else's code is worth having in your pocket.
 
 ## Interview questions
 
