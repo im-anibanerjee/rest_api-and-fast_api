@@ -73,7 +73,7 @@ Everything else in FastAPI — routers, dependency injection, Pydantic models �
 
 ## 2. The demo app
 
-This is the full demo app every example in this doc was run against — a tiny in-memory "accounts" API (no real database yet; that's doc 06):
+This is the full demo app every example in this doc was run against — a tiny in-memory "accounts" API (no real database yet; that's doc 04):
 
 ```python
 from fastapi import FastAPI, HTTPException, Header, Query
@@ -187,7 +187,13 @@ accounts: dict[int, dict] = {
 }
 next_id = 3
 ```
-`accounts` IS the entire "database" for this demo — a plain Python dictionary, keyed by account id, where each value is itself a dictionary of that account's fields. `dict[int, dict]` is only a type hint (for you and your editor); Python does not enforce it at runtime. `next_id` is a plain integer tracking what id the *next* created account should get — it starts at 3 because ids 1 and 2 are already taken. Because this is just a variable sitting in the running process's memory (not a real sticky-note board, not a file, not a database), it resets to exactly this starting state every time the process restarts — nothing here actually persists. That's deliberate for this demo; doc 06 replaces this dict with a real PostgreSQL table that *does* persist.
+
+What each part does:
+
+- `accounts` — this IS the entire "database" for this demo: a plain Python dictionary, keyed by account id, where each value is itself a dictionary of that account's fields.
+- `dict[int, dict]` — only a type hint (for you and your editor). Python does not enforce it at runtime.
+- `next_id = 3` — a plain integer tracking what id the *next* created account should get. It starts at 3 because ids 1 and 2 are already taken.
+- Why it all resets — because this is just a variable sitting in the running process's memory (not a real sticky-note board, not a file, not a database), it resets to exactly this starting state every time the process restarts. Nothing here actually persists. That's deliberate for this demo; doc 04 replaces this dict with a real PostgreSQL table that *does* persist.
 
 **The two Pydantic models:**
 
@@ -202,7 +208,13 @@ class AccountIn(BaseModel):
 class AccountUpdate(BaseModel):
     balance: float
 ```
-These two classes are that bouncer's checklist. Doc 02 goes deep on what `BaseModel` is actually doing; the minimum you need now is: declaring a class like this tells FastAPI "a valid request body for this route must have a `holder` that's a string and a `balance` that's a number — nothing missing, nothing extra, by default." Why two separate checklists instead of one? Because creating a new account and updating an existing one need different paperwork — creating needs a name AND a balance (`AccountIn`), but updating a balance only needs the new number, not the holder's name all over again (`AccountUpdate`). Using the smaller checklist where it fits is just not asking for information you don't need.
+
+What each part does:
+
+- The two classes — these are that bouncer's checklist. Doc 02 goes deep on what `BaseModel` is actually doing; the minimum you need now is: declaring a class like this tells FastAPI "a valid request body for this route must have a `holder` that's a string and a `balance` that's a number, with nothing missing." (Extra fields the caller sends that aren't on the checklist are simply ignored by default — checked for real: sending an unknown `"extra_field"` along with a valid body still returns `200`, and the extra field is just dropped.)
+- Why two separate checklists instead of one — creating a new account and updating an existing one need different paperwork.
+- `AccountIn` — creating needs a name AND a balance.
+- `AccountUpdate` — updating a balance only needs the new number, not the holder's name all over again. Using the smaller checklist where it fits is just not asking for information you don't need.
 
 **Going further: adding your own rules on top of that checklist**
 
@@ -233,9 +245,18 @@ class AccountIn(BaseModel):
         return value.title()  # you can also clean up the value here, not just check it
 ```
 
-What every line of this is actually doing: `from pydantic import BaseModel, Field, field_validator` brings in two more tools beyond `BaseModel` — `Field` is for simple built-in rules, `field_validator` is for rules you write yourself. `holder: str = Field(min_length=2, max_length=50)` still says "`holder` must be a string" (same as before), but now also says "and it must be between 2 and 50 characters long" — `Field(...)` is just a way of attaching extra, built-in constraints onto a type hint instead of only declaring the type. `balance: float = Field(ge=0)` does the same thing for the number — `ge` is short for "greater than or equal to," so `Field(ge=0)` means "0 is allowed, anything below 0 is not." Both of these are checked automatically by Pydantic itself — you don't write any `if` statements for them.
+What each part does:
 
-`@field_validator("holder")` is a decorator that says "run the function right below this on the `holder` field specifically, after its basic type check has already passed." `@classmethod` is required syntax for how Pydantic calls this function internally — it means the function receives the class itself (`cls`) as its first argument instead of a specific instance, which matters here because this code runs during validation, before any actual `AccountIn` object exists yet. `def holder_must_be_letters_and_spaces(cls, value: str) -> str:` is the function itself — `value` is whatever the caller sent for `holder`, already confirmed to be a string and already within the length range from `Field(...)` above; the function's job is to look at that string and decide if it's acceptable. `if not all(ch.isalpha() or ch.isspace() for ch in value):` walks through every single character (`ch`) in the string and checks "is this letter, or is this a space" — `all(...)` is true only if every character passes that check; the `not` flips it, so this `if` fires the moment even one character is something else (a digit, a hyphen, anything). `raise ValueError("holder name must only contain letters and spaces")` is how you reject the value — raising `ValueError` inside a validator is Pydantic's signal to turn this into a clean 422 response, with your message included, instead of letting bad data through. `return value.title()` only runs if the check above didn't reject the value — returning a value from a validator doesn't just approve it, it *replaces* it; `.title()` capitalizes the first letter of each word, so `"ravi kumar"` becomes `"Ravi Kumar"` on the way in, without you writing a separate cleanup step anywhere else.
+- `from pydantic import BaseModel, Field, field_validator` — brings in two more tools beyond `BaseModel`: `Field` is for simple built-in rules, `field_validator` is for rules you write yourself.
+- `holder: str = Field(min_length=2, max_length=50)` — still says "`holder` must be a string" (same as before), but now also says "and it must be between 2 and 50 characters long". `Field(...)` is just a way of attaching extra, built-in constraints onto a type hint instead of only declaring the type.
+- `balance: float = Field(ge=0)` — does the same thing for the number. `ge` is short for "greater than or equal to," so `Field(ge=0)` means "0 is allowed, anything below 0 is not."
+- Both `Field(...)` rules — checked automatically by Pydantic itself. You don't write any `if` statements for them.
+- `@field_validator("holder")` — a decorator that says "run the function right below this on the `holder` field specifically, after its basic type check has already passed."
+- `@classmethod` — required syntax for how Pydantic calls this function internally. It means the function receives the class itself (`cls`) as its first argument instead of a specific instance, which matters here because this code runs during validation, before any actual `AccountIn` object exists yet.
+- `def holder_must_be_letters_and_spaces(cls, value: str) -> str:` — the function itself. `value` is whatever the caller sent for `holder`, already confirmed to be a string and already within the length range from `Field(...)` above. The function's job is to look at that string and decide if it's acceptable.
+- `if not all(ch.isalpha() or ch.isspace() for ch in value):` — walks through every single character (`ch`) in the string and checks "is this a letter, or is this a space". `all(...)` is true only if every character passes that check; the `not` flips it, so this `if` fires the moment even one character is something else (a digit, a hyphen, anything).
+- `raise ValueError("holder name must only contain letters and spaces")` — how you reject the value. Raising `ValueError` inside a validator is Pydantic's signal to turn this into a clean 422 response, with your message included, instead of letting bad data through.
+- `return value.title()` — only runs if the check above didn't reject the value. Returning a value from a validator doesn't just approve it, it *replaces* it: `.title()` capitalizes the first letter of each word, so `"ravi kumar"` becomes `"Ravi Kumar"` on the way in, without you writing a separate cleanup step anywhere else.
 
 I ran this for real against the account shape above and captured the actual responses — nothing here is guessed:
 
@@ -295,13 +316,20 @@ Notice the first response: `"holder": "ravi kumar"` was sent in lowercase, but i
 
 **Every route — what it's actually for, what triggers it, and what each line does:**
 
+**Route 1 — `GET /accounts` (`list_accounts`)**
+
 Simple version: you need a "look up a group of customers" counter at the bank, and sometimes the customer wants to filter — "only show me accounts with at least ₹4000 in them" — rather than being handed every single account and having to scan through them by hand.
 
 ```python
 @app.get("/accounts")
 def list_accounts(min_balance: float | None = Query(default=None)):
 ```
-`@app.get("/accounts")` registers this function to run whenever a GET request arrives for exactly the path `/accounts` — that's **routing**: the (method, path) pair is the key, this function is the value. `min_balance: float | None = Query(default=None)` means: look for a query-string parameter named `min_balance` (the part after `?` in a URL, e.g. `/accounts?min_balance=4000`); default to `None` if nobody asked for a filter; if present, convert it to `float` automatically — and reject the request with a 422 if it can't be converted (e.g. `?min_balance=abc`), before this function body ever runs. Doing the filtering on the server, instead of sending every account to the frontend and letting it filter, matters for real APIs: you don't want to ship your entire customer list over the network just to throw most of it away on the other end.
+
+What each part does:
+
+- `@app.get("/accounts")` — registers this function to run whenever a GET request arrives for exactly the path `/accounts`. That's **routing**: the (method, path) pair is the key, this function is the value.
+- `min_balance: float | None = Query(default=None)` — means: look for a query-string parameter named `min_balance` (the part after `?` in a URL, e.g. `/accounts?min_balance=4000`); default to `None` if nobody asked for a filter; if present, convert it to `float` automatically, and reject the request with a 422 if it can't be converted (e.g. `?min_balance=abc`), before this function body ever runs.
+- Why filter on the server at all — doing the filtering on the server, instead of sending every account to the frontend and letting it filter, matters for real APIs: you don't want to ship your entire customer list over the network just to throw most of it away on the other end.
 
 ```python
     if min_balance is not None and min_balance < 0:
@@ -311,22 +339,30 @@ def list_accounts(min_balance: float | None = Query(default=None)):
         results = [a for a in results if a["balance"] >= min_balance]
     return results
 ```
-The first check exists because "show me accounts with a balance of at least -5" makes no real-world sense — it's a business rule *we* chose to enforce ourselves, which is exactly why it's a 400 and not a 422 (FastAPI's own validation had nothing to do with rejecting it; see section 4).
 
-`accounts.values()` pulls every account out of the sticky-note board — worth seeing exactly what that actually gives you back, since it's not quite a plain list on its own:
+What each part does:
+
+- `if min_balance is not None and min_balance < 0:` and its `raise HTTPException(status_code=400, ...)` — this check exists because "show me accounts with a balance of at least -5" makes no real-world sense. It's a business rule *we* chose to enforce ourselves, which is exactly why it's a 400 and not a 422 (FastAPI's own validation had nothing to do with rejecting it; see section 4).
+- `accounts.values()` — pulls every account out of the sticky-note board. It's worth seeing exactly what that actually gives you back, since it's not quite a plain list on its own:
 
 ```
 accounts.values()
 dict_values([{'id': 1, 'holder': 'Ravi Kumar', 'balance': 5000.0}, {'id': 2, 'holder': 'Priya Shah', 'balance': 3000.0}])
 ```
 
-Breaking that down: `.values()` on a dict gives you back only the values — not the keys (the account ids `1` and `2` are dropped here), just the two dictionaries that were stored under those keys. It doesn't come back as a plain `list` — it's a special object called a `dict_values` view, which just means "a live window onto the dict's current values" (if the dict changes later, this view reflects the change automatically — you don't need to call `.values()` again). It's printed with a `dict_values([...])` wrapper around it so you can see what type it is, but notice the actual content inside those square brackets is exactly the two account dicts, in the order they were inserted — one value per key in the dict, comma-separated, in insertion order, regardless of what type each value happens to be.
+Breaking that output down:
 
-That's why the code wraps it in `list(...)`: `list(accounts.values())` converts that special view into an ordinary Python list — `[{'id': 1, ...}, {'id': 2, ...}]` — which is what `results` actually becomes in `list_accounts()`, so the rest of the function (filtering, returning) can treat it like any normal list. It's a `list` only after that explicit `list(...)` wrap — on its own, `.values()` gives back the `dict_values` view, which behaves like a list you can loop over or print, but isn't technically a `list` object until you convert it.
+- Only the values — `.values()` on a dict gives you back only the values, not the keys (the account ids `1` and `2` are dropped here), just the two dictionaries that were stored under those keys.
+- `dict_values([...])` — it doesn't come back as a plain `list`. It's a special object called a `dict_values` view, which just means "a live window onto the dict's current values" (if the dict changes later, this view reflects the change automatically — you don't need to call `.values()` again).
+- What's inside the brackets — it's printed with a `dict_values([...])` wrapper so you can see what type it is, but the actual content inside those square brackets is exactly the two account dicts, in the order they were inserted: one value per key in the dict, comma-separated, in insertion order, regardless of what type each value happens to be.
 
-`[a for a in results if a["balance"] >= min_balance]` is a **list comprehension** — plain Python shorthand for "build a new list by going through `results` one item at a time (`a`), and only keeping the ones where the condition after `if` is true." It's exactly the same idea as a `for` loop with an `if` check inside it that appends to a new list — just written on one line, which is an extremely common pattern in real Python code, not FastAPI-specific at all.
+Back to the rest of the function:
 
-Whatever this function `return`s, FastAPI automatically **serializes** it to JSON and sends it back as the response body. "Serialize" just means "convert a real, in-memory Python object (a list of dicts, here) into plain text that can actually travel over a network" — the reverse of what happens to an incoming JSON body when it becomes a real Python/Pydantic object. You never call anything like `response.send()` yourself; the return value *is* the response, and FastAPI handles turning it into bytes on the wire.
+- `results = list(accounts.values())` — `list(...)` converts that special view into an ordinary Python list, `[{'id': 1, ...}, {'id': 2, ...}]`, which is what `results` actually becomes, so the rest of the function (filtering, returning) can treat it like any normal list. It's a `list` only after that explicit `list(...)` wrap; on its own, `.values()` gives back the `dict_values` view, which behaves like a list you can loop over or print, but isn't technically a `list` object until you convert it.
+- `[a for a in results if a["balance"] >= min_balance]` — a **list comprehension**: plain Python shorthand for "build a new list by going through `results` one item at a time (`a`), and only keeping the ones where the condition after `if` is true." It's exactly the same idea as a `for` loop with an `if` check inside it that appends to a new list, just written on one line. It's an extremely common pattern in real Python code, not FastAPI-specific at all.
+- `return results` — whatever this function `return`s, FastAPI automatically **serializes** to JSON and sends back as the response body. "Serialize" just means "convert a real, in-memory Python object (a list of dicts, here) into plain text that can actually travel over a network", the reverse of what happens to an incoming JSON body when it becomes a real Python/Pydantic object. You never call anything like `response.send()` yourself; the return value *is* the response, and FastAPI handles turning it into bytes on the wire.
+
+**Route 2 — `GET /accounts/{account_id}` (`get_account`)**
 
 Simple version: this is the "look up one specific customer by their account number" counter — like a bank teller who asks for your account number and goes straight to your folder, instead of handing you the entire filing cabinet to search through yourself.
 
@@ -337,7 +373,15 @@ def get_account(account_id: int):
         raise HTTPException(status_code=404, detail="Account not found")
     return accounts[account_id]
 ```
-`{account_id}` in the decorated path is a placeholder — FastAPI matches it against whatever's actually in the URL (`/accounts/1` → the raw string `"1"`), then converts it to `int` because that's the parameter's type hint, rejecting with a 422 if it isn't a valid integer at all (`/accounts/abc`) — same validate-before-your-code-runs idea as the body case, just applied to a piece of the URL instead. Once `account_id` is a real Python `int`, the function body is just a dict lookup — why bother checking `if account_id not in accounts` first, rather than just looking it up directly? Because looking up a missing dict key crashes with a real Python error; checking first lets us hand back a clean, deliberate 404 instead of an ugly server crash. `raise HTTPException(...)` is how you deliberately produce a non-200 response from inside your own code — raising it stops execution right there, and FastAPI turns it into the response described by that `status_code`/`detail`.
+
+What each part does:
+
+- `{account_id}` in the decorated path — a placeholder. FastAPI matches it against whatever's actually in the URL (`/accounts/1` → the raw string `"1"`).
+- `account_id: int` — FastAPI converts that string to `int` because that's the parameter's type hint, rejecting with a 422 if it isn't a valid integer at all (`/accounts/abc`). Same validate-before-your-code-runs idea as the body case, just applied to a piece of the URL instead.
+- `if account_id not in accounts:` — once `account_id` is a real Python `int`, the function body is just a dict lookup. Why check first, rather than just looking it up directly? Because looking up a missing dict key crashes with a real Python error; checking first lets us hand back a clean, deliberate 404 instead of an ugly server crash.
+- `raise HTTPException(status_code=404, detail="Account not found")` — how you deliberately produce a non-200 response from inside your own code. Raising it stops execution right there, and FastAPI turns it into the response described by that `status_code`/`detail`.
+
+**Route 3 — `POST /accounts` (`create_account`)**
 
 Simple version: this is the "open a brand-new account" counter — the one and only place in this whole file that invents a new id. Every other route works on an account that already exists; this is the exception that creates one from scratch.
 
@@ -350,7 +394,12 @@ def create_account(account: AccountIn):
     next_id += 1
     return new_account
 ```
-`status_code=201` overrides FastAPI's default of 200 for this one route — convention is 201 for a POST that creates something, so the frontend can tell "created" apart from "just fetched." `account: AccountIn` is the request body — FastAPI reads the incoming JSON, runs it past the bouncer's checklist from above (this is exactly where the 422 in section 4 actually gets raised, before this line of code ever runs), and hands you a real Python object with real attributes (`account.holder`, `account.balance`) — no manual `json.loads()` anywhere in sight. Why `global next_id`? Because this function changes `next_id` (`next_id += 1`), and without telling Python "I mean the one outside this function," Python would quietly create a brand-new, separate `next_id` that only exists inside this one call and throw it away afterward — leaving the real counter outside never incremented. That's the same scoping rule the Python docs' `global` coverage already walked through, just showing up here inside a route.
+
+What each part does:
+
+- `status_code=201` — overrides FastAPI's default of 200 for this one route. Convention is 201 for a POST that creates something, so the frontend can tell "created" apart from "just fetched."
+- `account: AccountIn` — the request body. FastAPI reads the incoming JSON, runs it past the bouncer's checklist from above (this is exactly where the 422 in section 4 actually gets raised, before this line of code ever runs), and hands you a real Python object with real attributes (`account.holder`, `account.balance`). No manual `json.loads()` anywhere in sight.
+- `global next_id` — needed because this function changes `next_id` (`next_id += 1`). Without telling Python "I mean the one outside this function," Python treats `next_id` as a brand-new local variable that belongs only to this one call — and since the very first line reads it before anything has been assigned to it, the function crashes. Checked for real, with `global next_id` removed: `UnboundLocalError: cannot access local variable 'next_id' where it is not associated with a value`. That's the same scoping rule the Python docs' `global` coverage already walked through, just showing up here inside a route.
 
 **Where does that "incoming JSON" actually come from, concretely?**
 
@@ -376,7 +425,12 @@ Everything so far described what happens once a request has already arrived. It'
 { [49 bytes data]
 ```
 
-Lines starting with `>` are what was *sent*; lines starting with `<` are what came *back*. `Content-Type: application/json` is the header telling FastAPI "the body I'm about to send you is JSON — parse it that way" (this is exactly what lets FastAPI know to run it through `AccountIn`'s validation at all). `Content-Length: 45` just says how many bytes the body is, so the server knows when it's finished receiving it. Everything else (`User-Agent`, `Accept`, `Host`) is routine metadata `curl` adds automatically — a real browser or frontend library adds its own equivalents without you writing them by hand.
+What each part does:
+
+- Lines starting with `>` — what was *sent*. Lines starting with `<` — what came *back*.
+- `Content-Type: application/json` — the header telling FastAPI "the body I'm about to send you is JSON — parse it that way" (this is exactly what lets FastAPI know to run it through `AccountIn`'s validation at all).
+- `Content-Length: 45` — just says how many bytes the body is, so the server knows when it's finished receiving it.
+- Everything else (`User-Agent`, `Accept`, `Host`) — routine metadata `curl` adds automatically. A real browser or frontend library adds its own equivalents without you writing them by hand.
 
 *2. Sending that request with `curl` directly from a terminal — no frontend, no browser, nothing but a single command:*
 
@@ -397,7 +451,13 @@ content-type: application/json
 {"id":3,"holder":"Dev Patel","balance":1200.0}
 ```
 
-`-X POST` sets the method, `-H` adds a header, `-d` supplies the body — that's the entire recipe for sending any request by hand, for any route in this doc, any time you want to try something without a frontend. This is genuinely the fastest way to test a single endpoint while you're developing one.
+What each part does:
+
+- `-X POST` — sets the method.
+- `-H "Content-Type: application/json"` — adds a header.
+- `-d '{...}'` — supplies the body.
+
+That's the entire recipe for sending any request by hand, for any route in this doc, any time you want to try something without a frontend. This is genuinely the fastest way to test a single endpoint while you're developing one.
 
 *3. The way your actual frontend would do this — a real Node `fetch` call, run for real against the same server:*
 
@@ -419,9 +479,14 @@ status: 201
 body: { id: 5, holder: 'Frontend Caller', balance: 777 }
 ```
 
-This is structurally identical to what `axios.post("/accounts", {...})` does in section 7, and to what `client.post("/accounts", json={...})` did throughout this whole doc via `TestClient` — `method`, `headers`, and `body` are the exact same three ingredients every single time, however the request happens to get sent. `JSON.stringify(...)` is JavaScript's equivalent of Python's `json.dumps()` — turning a real in-memory object into JSON text before it's sent, which is the client-side half of the "serialize"/"deserialize" pair discussed earlier in this section.
+What each part does:
+
+- `method`, `headers` and `body` — the exact same three ingredients every single time, however the request happens to get sent. This call is structurally identical to what `axios.post("/accounts", {...})` does in section 7, and to what `client.post("/accounts", json={...})` did throughout this whole doc via `TestClient`.
+- `JSON.stringify(...)` — JavaScript's equivalent of Python's `json.dumps()`: turning a real in-memory object into JSON text before it's sent. This is the client-side half of the "serialize"/"deserialize" pair discussed earlier in this section.
 
 One more option worth knowing about, without needing any of the above: FastAPI automatically builds an interactive page at `/docs` for any running app (mentioned back when `title=` was explained) — opening `http://127.0.0.1:8010/docs` in a browser while the server is running gives you a clickable "Try it out" button for every single route, where you can type in a body and fire a real request straight from the browser, no `curl` or code required. Worth opening once you have this running yourself.
+
+**Route 4 — `PUT /accounts/{account_id}` (`replace_balance`)**
 
 Simple version: this is the "correct this account's balance to this exact number" counter — like crossing out a typo on a form and writing the right number, not adding a new line underneath it.
 
@@ -433,7 +498,14 @@ def replace_balance(account_id: int, update: AccountUpdate):
     accounts[account_id]["balance"] = update.balance
     return accounts[account_id]
 ```
-Same path-parameter and body-validation mechanics as `POST` above, just combined on one route — `account_id` comes from the URL, `update` comes from the JSON body (checked against the smaller `AccountUpdate` checklist). The actual "replace" is one line: overwrite `balance` with whatever was sent, unconditionally — no counter, no `+=`, nothing that depends on how many times this has already run. That unconditional overwrite is exactly *why* PUT is idempotent (section 3).
+
+What each part does:
+
+- `account_id: int, update: AccountUpdate` — same path-parameter and body-validation mechanics as `POST` above, just combined on one route: `account_id` comes from the URL, `update` comes from the JSON body (checked against the smaller `AccountUpdate` checklist).
+- `accounts[account_id]["balance"] = update.balance` — the actual "replace" is this one line: overwrite `balance` with whatever was sent, unconditionally. No counter, no `+=`, nothing that depends on how many times this has already run.
+- Why that matters — that unconditional overwrite is exactly *why* PUT is idempotent (section 3).
+
+**Route 5 — `DELETE /accounts/{account_id}` (`delete_account`)**
 
 Simple version: this is the "close this account" counter.
 
@@ -445,7 +517,14 @@ def delete_account(account_id: int):
     del accounts[account_id]
     return None
 ```
-`status_code=204` again overrides the default, matching the "No Content" convention — once something's deleted, there's nothing left to show you, so why send back a body at all? `del accounts[account_id]` is plain Python dict deletion — nothing FastAPI-specific. Returning `None` here isn't optional style — FastAPI won't let a 204 response carry a body at all (section 4), so returning anything with real content on a `status_code=204` route would be a framework-level error, not just an unconventional choice.
+
+What each part does:
+
+- `status_code=204` — again overrides the default, matching the "No Content" convention. Once something's deleted, there's nothing left to show you, so why send back a body at all?
+- `del accounts[account_id]` — plain Python dict deletion, nothing FastAPI-specific.
+- `return None` — not optional style. FastAPI won't let a 204 response carry a body at all (section 4), so returning anything with real content on a `status_code=204` route would be a framework-level error, not just an unconventional choice.
+
+**Route 6 — `GET /secure-accounts` (`secure_list`)**
 
 Simple version: this simulates a locked door. You need the right key (a header) to get in, and the doorman checks two separate things, in a specific order: do you even have a key at all, and only if you do, is it the *right* key?
 
@@ -458,11 +537,19 @@ def secure_list(x_api_key: str | None = Header(default=None)):
         raise HTTPException(status_code=403, detail="This key is not allowed to view secure accounts")
     return list(accounts.values())
 ```
-`Header(default=None)` is the header equivalent of `Query(default=None)` above — it pulls a value out of the request's headers instead of the query string or body, because a credential like this belongs with the "metadata about the request," not mixed into the actual data (section 5 explains why). FastAPI automatically matches the Python parameter name `x_api_key` to the real HTTP header `X-API-Key`. The two `if` checks, run in that exact order (no key at all, THEN wrong key), are the whole 401-vs-403 decision tree traced in section 4's diagram — and that order matters, not just for correctness but so a wrong-key attempt can never accidentally be mistaken for "no key presented."
+
+What each part does:
+
+- `Header(default=None)` — the header equivalent of `Query(default=None)` above. It pulls a value out of the request's headers instead of the query string or body, because a credential like this belongs with the "metadata about the request," not mixed into the actual data (section 5 explains why).
+- `x_api_key` — FastAPI automatically matches this Python parameter name to the real HTTP header `X-API-Key`.
+- The two `if` checks — run in that exact order (no key at all, THEN wrong key). They are the whole 401-vs-403 decision tree traced in section 4's diagram, and that order matters, not just for correctness but so a wrong-key attempt can never accidentally be mistaken for "no key presented."
 
 **What exactly is `x_api_key`, what header name does it come from, and what value makes each branch run? Run for real against the live server, not guessed:**
 
-`x_api_key` is just a plain Python variable name — a parameter of the `secure_list` function, nothing more. It is NOT the header's name; it's where FastAPI *puts* the header's value once it's found it. The actual header name a caller must send is `X-API-Key` (with those exact hyphens) — FastAPI converts between the two automatically: the real HTTP header `X-API-Key` (hyphens, because HTTP headers conventionally use hyphens) becomes the Python parameter `x_api_key` (underscores, because hyphens aren't legal in a Python variable name). Whatever string value arrives in that header is what ends up *inside* `x_api_key` when the function runs — if the caller sends `X-API-Key: secret-admin-key`, then inside the function, `x_api_key` literally holds the string `"secret-admin-key"`, as if you'd written `x_api_key = "secret-admin-key"` yourself.
+- `x_api_key` — just a plain Python variable name: a parameter of the `secure_list` function, nothing more. It is NOT the header's name; it's where FastAPI *puts* the header's value once it's found it.
+- `X-API-Key` — the actual header name a caller must send (with those exact hyphens).
+- How the two names connect — FastAPI converts between them automatically: the real HTTP header `X-API-Key` (hyphens, because HTTP headers conventionally use hyphens) becomes the Python parameter `x_api_key` (underscores, because hyphens aren't legal in a Python variable name).
+- What ends up inside `x_api_key` — whatever string value arrives in that header. If the caller sends `X-API-Key: secret-admin-key`, then inside the function, `x_api_key` literally holds the string `"secret-admin-key"`, as if you'd written `x_api_key = "secret-admin-key"` yourself.
 
 Three real requests against the running demo app, varying only the header, prove exactly which value lands in which branch:
 
@@ -511,6 +598,8 @@ HTTP/1.1 200 OK
 ```
 — same 200, because FastAPI (like HTTP itself) treats `X-API-Key` and `x-api-key` as the exact same header. The *value* `"secret-admin-key"` on the other side of the colon is compared with ordinary Python string equality (`!=`), which is fully case-sensitive — `"Secret-Admin-Key"` would NOT match and would still 403, only the header's own name ignores case, never the value you're actually checking.
 
+**Route 7 — `GET /boom` (`boom`)**
+
 Simple version: every programmer eventually ships a real bug — this route isn't a feature at all, it exists purely to show you, on purpose and safely, what that actually looks like from the outside.
 
 ```python
@@ -518,7 +607,13 @@ Simple version: every programmer eventually ships a real bug — this route isn'
 def boom():
     return 1 / 0
 ```
-No `HTTPException`, no validation, nothing deliberate about producing an error response — `1 / 0` just raises a real Python **exception** (a `ZeroDivisionError`, specifically), exactly as it would in any ordinary script. In plain words, an exception is Python's way of saying "something went wrong and I cannot continue running this line normally" — it immediately stops whatever function it happened in and looks for some surrounding code that said "if something goes wrong here, do this instead" (that's what `try`/`except` is for, and what `raise HTTPException(...)` is actually doing deliberately everywhere else in this file). Nothing here catches it. That's the entire point: showing what happens when your own code genuinely breaks and nobody wrote a `try`/`except` for it (section 4's 500), without you having to wait for a real bug in a real project to see it.
+
+What each part does:
+
+- No `HTTPException`, no validation — nothing deliberate about producing an error response here.
+- `1 / 0` — just raises a real Python **exception** (a `ZeroDivisionError`, specifically), exactly as it would in any ordinary script.
+- What an exception is — in plain words, Python's way of saying "something went wrong and I cannot continue running this line normally". It immediately stops whatever function it happened in and looks for some surrounding code that said "if something goes wrong here, do this instead" (that's what `try`/`except` is for, and what `raise HTTPException(...)` is actually doing deliberately everywhere else in this file).
+- Nothing here catches it — that's the entire point: showing what happens when your own code genuinely breaks and nobody wrote a `try`/`except` for it (section 4's 500), without you having to wait for a real bug in a real project to see it.
 
 ## 3. HTTP methods and what they *mean*
 
