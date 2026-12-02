@@ -92,7 +92,13 @@ class ConnectionManager:
 manager = ConnectionManager()
 ```
 
-A single module-level `manager` instance, imported both by the WebSocket route (section 3) and by `transfers.py` (section 4) — the same "one shared instance" idea doc 06 section 4 had to learn the hard way with `InMemoryAccountRepository`, except this time built correctly from the start, because that lesson was already learned.
+What each part does:
+
+- `self._watchers: dict[int, list[WebSocket]] = {}` — the manager's memory: for each account id, the list of open connections currently watching it.
+- `connect(...)` — `await websocket.accept()` completes the connection (see "Connecting back" below), then `self._watchers.setdefault(account_id, []).append(websocket)` adds it to that account's list, creating an empty list first if this is the account's first watcher.
+- `disconnect(...)` — removes that one connection from its account's list, and deletes the account's entry entirely once nobody is left watching it.
+- `broadcast_balance_update(...)` — goes through every connection watching that account and sends each one `{"account_id": ..., "balance": ...}` as JSON, with `send_json`.
+- `manager = ConnectionManager()` — a single module-level `manager` instance, imported both by the WebSocket route (section 3) and by `transfers.py` (section 4). It's the same "one shared instance" idea doc 06 section 4 had to learn the hard way with `InMemoryAccountRepository`, except this time built correctly from the start, because that lesson was already learned.
 
 ### Connecting back
 
@@ -134,6 +140,14 @@ async def watch_account_balance(websocket: WebSocket, account_id: int):
     except WebSocketDisconnect:
         manager.disconnect(account_id, websocket)
 ```
+
+What each part does:
+
+- `@router.websocket("/ws/accounts/{account_id}")` — like `@router.get`, but registers a WebSocket route instead of a normal HTTP one. `{account_id}` works the same way as in any other path.
+- `websocket: WebSocket` — FastAPI hands in the connection object itself. That's what `accept`, `receive_text` and `send_json` are called on.
+- `await manager.connect(account_id, websocket)` — accepts the connection and registers it as a watcher of that account.
+- `while True: await websocket.receive_text()` — waits for messages forever. This demo ignores whatever arrives; the loop exists so the route notices when the client goes away (the "Simple version" above explains why).
+- `except WebSocketDisconnect:` — raised by `receive_text()` the moment the client disconnects. `manager.disconnect(...)` then removes that connection, so no later broadcast tries to send to a closed connection.
 
 A first, basic proof with `TestClient`'s own WebSocket support (useful for routine tests, though section 5 finds its limits for the deeper proof):
 
