@@ -99,6 +99,218 @@ This connects directly back to `12 python gil.md`'s own `time.sleep()` vs `async
 ### Connecting back
 `async def` isn't free concurrency, and it isn't automatically "faster." It's a specific tool for the specific situation where a route spends most of its time *waiting* on something external — and it only delivers that benefit if literally everything it awaits is genuinely non-blocking all the way down. The instant one blocking call sneaks into an `async def` route, it stops behaving like `async def` entirely and starts behaving like the single worst-case scenario: one slow request freezing every other request in the whole app. This is exactly why this doc pairs `async def` with SQLAlchemy's *async* engine specifically, instead of SQLAlchemy's older synchronous one — a synchronous database driver called from inside `async def` is precisely this bug, just wearing a library's name instead of a bare `time.sleep()`.
 
+**"Make that one single worker personally stop and do something slow, with no way to put it on hold" — what that actually looks like in real code.**
+
+### Simple version
+
+"Putting it on hold" has one exact meaning in Python code: the word `await`, written in front of something that was *built* to pause politely — `asyncio.sleep(...)`, an async database driver, the async version of an HTTP client. When the event loop reaches one of those, it parks that request and goes to help someone else until the answer comes back.
+
+"Doing something slow *themselves*, with no way to put it on hold" means calling an ordinary function that takes a long time and has no `await` in front of it — `time.sleep(...)`, the very popular `requests.get(...)` library for calling other websites, a normal (non-async) database driver, reading a huge file, a heavy calculation. Python simply runs that function from start to finish. While it runs, the one event-loop worker is stuck *inside* it and cannot look at anything else. Nothing crashes. No error appears. Every other request just quietly waits.
+
+And you can't fix it by simply writing `await` in front of the slow call. `await` only works on things that were built to be awaited — `requests.get` isn't one of them, so `await requests.get(...)` still blocks for the full time *and then* crashes (proven below).
+
+### Real-life example
+
+Back to the call-center agent who is the only person answering every line. A caller asks "what's the status of my order?" There are two ways the agent can find out:
+
+- **The order system on the computer.** The agent types the order number, the screen says "loading…", and the agent says "please hold one moment" and picks up the next ringing line. When the screen finishes loading, the agent comes back to the first caller. That's `await` — the waiting happens *without* the agent.
+- **A paper file in the basement.** The agent has to personally walk down the stairs, search the cabinet, and walk back up. While the agent is on the stairs, no phone gets answered — not because those callers are refused, but because the only person who can answer is physically somewhere else. The phones just keep ringing until the agent returns, and then all those waiting calls get picked up in a rush. That's a blocking call like `time.sleep` or `requests.get` inside an `async def` route.
+
+There are two honest ways out of the basement problem, and both are shown working below: give the agent a computer system instead of paper (use a library that supports `await`), or have the agent hand the basement trip to an intern while staying at the desk (run the blocking work in a separate worker thread — a plain `def` route does this automatically, and `asyncio.to_thread(...)` does it by hand).
+
+### Real-world use case
+
+A very common real mistake: an `async def` route that calls an outside company's API (weather, payments, maps) using the `requests` library — because `requests` is the library almost every Python tutorial teaches first. The app also has a `/health` route, the tiny "are you alive?" endpoint that load balancers and monitoring tools call every few seconds. `/health` does almost nothing and should answer instantly.
+
+The damage: while *anyone* is waiting on that weather call, `/health` stops answering too. In production, if a health check takes long enough to time out, a load balancer can decide the whole server is dead and stop sending it traffic — for a server that was never actually broken, only frozen by one slow outside call. And every other user's request feels slow at the same time, with nothing in the error logs to explain why.
+
+### Technical deep dive — the freeze, made visible and measured for real
+
+**Step 1: watching the event loop freeze.** The smallest possible proof, plain Python, no FastAPI. A `ticker` task prints a line every half second — as long as those lines keep coming, the event loop is free. Then a second task starts some slow work 0.6 seconds in, done three different ways:
+
+```python
+import asyncio
+import time
+
+async def ticker():
+    '''
+    a tiny "still alive" task
+    prints every 0.5 seconds
+    if these prints stop, the event loop is frozen
+    '''
+    for _ in range(8):
+        print(f"[{now()}] tick - event loop is free")
+        await asyncio.sleep(0.5)
+
+def slow_report_blocking():
+    '''
+    a normal function that takes 2 seconds
+    time.sleep cannot be paused or put on hold
+    '''
+    time.sleep(2)
+
+async def job_blocking():
+    '''
+    the bug
+    calls the slow function directly inside async code
+    '''
+    await asyncio.sleep(0.6)
+    print(f"[{now()}] job: starting slow work WITH time.sleep (blocking)")
+    slow_report_blocking()
+    print(f"[{now()}] job: done")
+
+async def job_await():
+    '''
+    fix one
+    use something built to be awaited
+    '''
+    await asyncio.sleep(0.6)
+    print(f"[{now()}] job: starting slow work WITH await asyncio.sleep")
+    await asyncio.sleep(2)
+    print(f"[{now()}] job: done")
+
+async def job_to_thread():
+    '''
+    fix two
+    the slow function stays exactly the same
+    asyncio.to_thread runs it in a separate worker thread
+    the event loop only awaits the result
+    '''
+    await asyncio.sleep(0.6)
+    print(f"[{now()}] job: handing slow blocking work to a worker thread (asyncio.to_thread)")
+    await asyncio.to_thread(slow_report_blocking)
+    print(f"[{now()}] job: done")
+
+# each version is run as: asyncio.gather(ticker(), job_xxx())
+# now() prints seconds since start
+```
+
+Real output, the blocking version:
+
+```
+[ 0.0s] tick - event loop is free
+[ 0.5s] tick - event loop is free
+[ 0.6s] job: starting slow work WITH time.sleep (blocking)
+[ 2.6s] job: done
+[ 2.6s] tick - event loop is free
+[ 3.1s] tick - event loop is free
+[ 3.6s] tick - event loop is free
+...
+```
+
+Look at the gap between `0.5s` and `2.6s`: **no ticks at all for two full seconds.** The ticker didn't do anything wrong — it was ready to tick at 1.0s, 1.5s, 2.0s — but the one event-loop worker was inside `time.sleep(2)` the entire time and never came back to it. That gap *is* "every other request freezes too", printed on screen.
+
+Real output, the `await asyncio.sleep` version and the `asyncio.to_thread` version (both identical in timing):
+
+```
+[ 0.0s] tick - event loop is free
+[ 0.5s] tick - event loop is free
+[ 0.6s] job: starting slow work WITH await asyncio.sleep
+[ 1.0s] tick - event loop is free
+[ 1.5s] tick - event loop is free
+[ 2.0s] tick - event loop is free
+[ 2.5s] tick - event loop is free
+[ 2.6s] job: done
+[ 3.0s] tick - event loop is free
+```
+
+```
+[ 0.0s] tick - event loop is free
+[ 0.5s] tick - event loop is free
+[ 0.6s] job: handing slow blocking work to a worker thread (asyncio.to_thread)
+[ 1.0s] tick - event loop is free
+[ 1.5s] tick - event loop is free
+[ 2.0s] tick - event loop is free
+[ 2.5s] tick - event loop is free
+[ 2.6s] job: done
+[ 3.0s] tick - event loop is free
+```
+
+Same 2-second job, same start and finish times — but the ticks keep coming *during* the slow work. In the `to_thread` version, the slow function is the exact same blocking `time.sleep(2)` as the bug; the only difference is that it runs in a separate worker thread (the intern doing the basement trip) instead of on the event loop itself.
+
+**Step 2: the same freeze inside a real FastAPI server.** A fake "outside weather company" was started on port 8101 that always takes 2 seconds to answer, and this app was started on port 8100:
+
+```python
+import httpx
+import requests
+from fastapi import FastAPI
+
+app = FastAPI()
+WEATHER_URL = "http://127.0.0.1:8101/forecast"
+
+@app.get("/health")
+async def health():
+    '''
+    should answer instantly
+    used by load balancers to ask "are you alive?"
+    '''
+    return {"status": "ok"}
+
+@app.get("/weather-blocking")
+async def weather_blocking():
+    '''
+    the bug
+    requests.get is a normal blocking library call
+    it has no await, so it cannot put the request on hold
+    the one event loop thread sits frozen for 2 seconds
+    '''
+    r = requests.get(WEATHER_URL)
+    return r.json()
+
+@app.get("/weather-correct")
+async def weather_correct():
+    '''
+    fix one
+    httpx.AsyncClient is built to cooperate with the event loop
+    await hands control back while waiting for the reply
+    '''
+    async with httpx.AsyncClient() as client:
+        r = await client.get(WEATHER_URL)
+    return r.json()
+
+@app.get("/weather-def")
+def weather_def():
+    '''
+    fix two
+    a plain def route runs in a worker thread from the thread pool
+    the blocking requests.get only freezes that one worker thread
+    the event loop stays free for everyone else
+    '''
+    r = requests.get(WEATHER_URL)
+    return r.json()
+```
+
+On its own, `/health` answered in `0.020s`. Then a client called one of the weather routes, waited 0.2 seconds, and called `/health` while the weather call was still in progress. Real measured results (each run twice, same numbers both times):
+
+```
+/weather-blocking  took 2.02s -> {"city":"Kolkata","temp_c":31}
+/health            took 1.82s -> {"status":"ok"}   (sent 0.2s after the weather call started)
+
+/weather-correct   took 2.10s -> {"city":"Kolkata","temp_c":31}
+/health            took 0.00s -> {"status":"ok"}   (sent 0.2s after the weather call started)
+
+/weather-def       took 2.03s -> {"city":"Kolkata","temp_c":31}
+/health            took 0.00s -> {"status":"ok"}   (sent 0.2s after the weather call started)
+```
+
+`1.82s` is not a random number: `/health` arrived 0.2 seconds into a 2-second blocking call, and had to sit and wait for the remaining 1.8 seconds until `requests.get` finished and the one event-loop worker came back. `/health` itself did no work at all — it was frozen purely by *someone else's* request. With either fix, the weather call still takes its full 2 seconds (the outside company is still slow — nothing can fix that), but `/health` answers instantly, because the event loop was never stuck.
+
+**Step 3: proof that adding `await` to a blocking call doesn't fix it.**
+
+```python
+await requests.get("http://127.0.0.1:8101/forecast")
+```
+
+```
+after 2.00s -> TypeError: object Response can't be used in 'await' expression
+```
+
+`requests.get(...)` runs first — fully blocking, the full 2 seconds — and only *after* it returns does Python try to `await` its result, which isn't an awaitable thing, so it crashes. The freeze already happened before the error even appeared. `await` doesn't change how a function runs; it only works with functions that were written to pause.
+
+### Connecting back
+
+The ticker's two-second silence is the call-center agent on the basement stairs: the phones (other requests) never stopped ringing, there was just nobody at the desk to answer them. `await` with a cooperating library is the computer system with a "loading…" screen — the agent says "please hold" and keeps answering other lines. `asyncio.to_thread` and a plain `def` route are the intern doing the basement trip — the slow, blocking work still happens exactly as before, just not on the one worker everybody else depends on. The `/health` numbers — `1.82s` frozen vs `0.00s` free — are the real-world cost of choosing the wrong one, measured rather than guessed.
+
 ---
 
 ## 2. The extended demo app
