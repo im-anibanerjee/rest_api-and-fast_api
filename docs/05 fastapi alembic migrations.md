@@ -275,6 +275,333 @@ What each part does:
 ### Connecting back
 This setup step only happens once per project. After this, Alembic knows two things permanently: what your models currently say the schema should look like, and how to connect to the real database to check what it currently *actually* looks like — which is exactly the information `create_all` never had access to.
 
+**Follow-up question: "`env.py` tells Alembic where your models and database are — but from doc 04, the models are in `models.py`. So how do we write Alembic in `env.py`, and how is it connecting to the models?"**
+
+### Simple version
+
+The models do live in `app/models.py`, and nowhere else. `env.py` does **not** contain the models. It contains one normal Python import, `from app.models import Base`, which loads the **same** `models.py` file the app uses.
+
+`env.py` is a short Python file that Alembic runs, top to bottom, every time you type an `alembic` command. Its job is to answer two questions for Alembic:
+
+1. "What should the tables look like?" It answers by importing your models.
+2. "Which database do I connect to?" It answers by importing `DATABASE_URL`.
+
+### Real-life example
+
+Think of `env.py` as a briefing note pinned up for the contractor:
+
+- "The blueprints are in the drawer marked `models.py`. Go and read them there." The contractor doesn't keep their own copy; they read the latest blueprint every time they come in. So when you change `models.py`, Alembic sees the change straight away.
+- "The building's address is written in `dependencies.py`." That's `DATABASE_URL`.
+
+### Real-world use case
+
+At work there's one set of models, used by both the running app and by Alembic. You never write the `accounts` table's columns twice. You change `models.py` once, and both the app and Alembic pick it up, because both import the same file.
+
+### Technical deep dive: what happens when you type `alembic revision --autogenerate`
+
+Every step below was checked for real.
+
+**Step 1: Alembic reads `alembic.ini`.** Two lines matter here:
+
+```
+script_location = %(here)s/alembic
+prepend_sys_path = .
+```
+
+- `script_location` tells Alembic where `env.py` is: the `alembic/` folder next to `alembic.ini`.
+- `prepend_sys_path = .` adds your project folder to the places Python looks for imports. That's the only reason `from app.models import ...` works from inside `alembic/env.py`. With that line removed, `alembic current` fails with `ModuleNotFoundError: No module named 'app'`.
+
+**Step 2: Alembic runs `env.py`, and the import runs `models.py`.** When Python runs `from app.models import Base`, it executes `models.py`. Every class that inherits from `Base` (here, `Account`) is added to a list SQLAlchemy keeps on `Base`, called `Base.metadata`. It holds every table and column your models describe. Printed for real, just by importing `app.models`:
+
+```
+dict_keys(['accounts'])
+   id INTEGER
+   holder VARCHAR(50)
+   balance FLOAT
+   account_type VARCHAR(20)
+```
+
+This only includes models that actually get imported. With a `User` model put in a separate file that nothing imports:
+
+```
+only app.models imported : ['accounts']
+after importing user_model: ['accounts', 'users']
+```
+
+So if a model lives in a file nobody imports, Alembic never finds out it exists.
+
+**Step 3: `target_metadata = Base.metadata` hands that list to Alembic.** This is the "blueprint" that autogenerate compares against the real database. The line Alembic generates is `target_metadata = None`. With it left like that, autogenerate refuses to run:
+
+```
+FAILED: Can't proceed with --autogenerate option; environment script .../alembic/env.py does not provide a MetaData object or sequence of objects to the context.
+```
+
+**Step 4: `config.set_main_option("sqlalchemy.url", DATABASE_URL)` gives Alembic the address.** `alembic.ini` only has a placeholder, `sqlalchemy.url = driver://user:pass@localhost/dbname`. This line replaces it with your real `DATABASE_URL` from `dependencies.py`. Without the line, Alembic tries to use the placeholder:
+
+```
+sqlalchemy.exc.NoSuchModuleError: Can't load plugin: sqlalchemy.dialects:driver
+```
+
+**Step 5: the rest of `env.py`, which you don't edit, connects and runs.** At the bottom of the generated `env.py`, Alembic's own code builds an engine from that URL and passes your models list along:
+
+```python
+connectable = async_engine_from_config(
+    config.get_section(config.config_ini_section, {}),
+    prefix="sqlalchemy.",
+    poolclass=pool.NullPool,
+)
+async with connectable.connect() as connection:
+    await connection.run_sync(do_run_migrations)
+```
+
+```python
+def do_run_migrations(connection: Connection) -> None:
+    context.configure(connection=connection, target_metadata=target_metadata)
+    with context.begin_transaction():
+        context.run_migrations()
+```
+
+- `async_engine_from_config(...)` reads the `sqlalchemy.url` you just set.
+- `context.configure(connection=..., target_metadata=...)` gives Alembic both the live database connection and your models list. From there, Alembic compares the two, or runs migrations.
+
+With both lines in place, autogenerate on an empty database finds the table:
+
+```
+Detected added table 'accounts'
+Generating alembic/versions/e50506920b70_create_accounts_table.py ...  done
+```
+
+### Connecting back
+
+`env.py` never copies your models. You add two imports to it (`Base` from `models.py`, and `DATABASE_URL` from `dependencies.py`) and two lines that hand them to Alembic. The rest of the file is code Alembic generated and you leave as it is. Every `alembic` command reruns `env.py`, so it always reads the current `models.py`. That's how a change you make there shows up in the next autogenerate.
+
+**Follow-up question: "Can `models.py` have multiple models — multiple tables? What would that look like? Will FastAPI take all these tables and do `create_all` the first time, and then for an alter we use Alembic? Where are Alembic commands run — the terminal, or does the app run them? And `env.py` loads the models, but in doc 04 the routers, `accounts.py` and `transfers.py`, were also loading `models.py` — how does that fit together?"**
+
+### Simple version
+
+- **Many models in one file: yes.** `models.py` can hold as many model classes as you like. Each class is one table. They all inherit from the same `Base`, and that's how SQLAlchemy and Alembic find all of them.
+- **`create_all` first, Alembic later: no — pick one.** FastAPI itself never creates tables. In doc 04 it was *our* `lifespan` code calling SQLAlchemy's `create_all`. Once a project uses Alembic, Alembic creates even the very first tables, and `create_all` is removed (section 6 below). Mixing the two leaves Alembic's history with no record of how the tables were made, which breaks every new database (proven below).
+- **Where Alembic runs: a terminal.** A person types `alembic ...` in a terminal, from the project folder (where `alembic.ini` is). The app never runs these commands. In real deployments, the same command is usually put in a start-up script so it runs automatically just before the app starts — still a terminal command, just typed by a script instead of a person.
+- **The routers *and* `env.py` both import `models.py`: yes, for different jobs.** The routers use the model *classes* (`Account`, `Transfer`) to read and write rows. `env.py` uses `Base` to learn the table *shapes*. The app and Alembic are two separate programs, so each one loads `models.py` for itself.
+
+### Real-life example
+
+The blueprint book (`models.py`) can have a page for every room: the accounts room, the users room, the transfers room. Two different people read it:
+
+- **The shop staff (the routers)** read it to know where things go on the shelves — that's reading and writing rows.
+- **The contractor (Alembic, through `env.py`)** reads it to know what walls to build — that's table shapes.
+
+Neither copies the book; both read the same one. And you'd never let the shop staff put up walls on day one and then call the contractor for later changes — the contractor's logbook would start at "nothing to do", and the next building built from that logbook would have no rooms at all.
+
+### Real-world use case
+
+A real app has many tables. This series already has three: `accounts` (doc 04), `users` (doc 07) and, below, `transfers` as a table of its own. At work, every table goes through Alembic from the first migration on, and `alembic upgrade head` is typically the first line of the deploy or container start command, followed by starting the server.
+
+### Technical deep dive — all four answers, proven for real
+
+**1. Several models in one `models.py`.** Three models, one file:
+
+```python
+from sqlalchemy import Float, ForeignKey, String
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Account(Base):
+    __tablename__ = "accounts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    holder: Mapped[str] = mapped_column(String(50))
+    balance: Mapped[float] = mapped_column(Float)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(50), unique=True)
+    hashed_password: Mapped[str] = mapped_column(String(100))
+
+
+class Transfer(Base):
+    __tablename__ = "transfers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    from_account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
+    to_account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
+    amount: Mapped[float] = mapped_column(Float)
+```
+
+What each part does:
+
+- `class Base(DeclarativeBase): pass` — written once. Every model below inherits from this same `Base`.
+- `class Account(Base)`, `class User(Base)`, `class Transfer(Base)` — three classes, so three tables. Each `__tablename__` is that table's real name in the database.
+- `unique=True` on `username` — the database refuses two users with the same username.
+- `ForeignKey("accounts.id")` — `from_account_id` and `to_account_id` must hold an `id` that really exists in the `accounts` table. This is how two tables are linked.
+
+All three land in the same `Base.metadata`, printed for real:
+
+```
+accounts -> ['id', 'holder', 'balance']
+users -> ['id', 'username', 'hashed_password']
+transfers -> ['id', 'from_account_id', 'to_account_id', 'amount']
+```
+
+On an empty database, one `alembic revision --autogenerate -m "create accounts users transfers"` found all three:
+
+```
+Detected added table 'accounts'
+Detected added table 'users'
+Detected added table 'transfers'
+Generating alembic/versions/141c5ee9a25c_create_accounts_users_transfers.py ...  done
+```
+
+and wrote one migration with all three tables in it:
+
+```python
+def upgrade() -> None:
+    op.create_table('accounts',
+    sa.Column('id', sa.Integer(), nullable=False),
+    sa.Column('holder', sa.String(length=50), nullable=False),
+    sa.Column('balance', sa.Float(), nullable=False),
+    sa.PrimaryKeyConstraint('id')
+    )
+    op.create_table('users',
+    sa.Column('id', sa.Integer(), nullable=False),
+    sa.Column('username', sa.String(length=50), nullable=False),
+    sa.Column('hashed_password', sa.String(length=100), nullable=False),
+    sa.PrimaryKeyConstraint('id'),
+    sa.UniqueConstraint('username')
+    )
+    op.create_table('transfers',
+    sa.Column('id', sa.Integer(), nullable=False),
+    sa.Column('from_account_id', sa.Integer(), nullable=False),
+    sa.Column('to_account_id', sa.Integer(), nullable=False),
+    sa.Column('amount', sa.Float(), nullable=False),
+    sa.ForeignKeyConstraint(['from_account_id'], ['accounts.id'], ),
+    sa.ForeignKeyConstraint(['to_account_id'], ['accounts.id'], ),
+    sa.PrimaryKeyConstraint('id')
+    )
+
+
+def downgrade() -> None:
+    op.drop_table('transfers')
+    op.drop_table('users')
+    op.drop_table('accounts')
+```
+
+The SQL it produces (`alembic upgrade head --sql`), for the `transfers` table:
+
+```
+CREATE TABLE transfers (
+    id SERIAL NOT NULL,
+    from_account_id INTEGER NOT NULL,
+    to_account_id INTEGER NOT NULL,
+    amount FLOAT NOT NULL,
+    PRIMARY KEY (id),
+    FOREIGN KEY(from_account_id) REFERENCES accounts (id),
+    FOREIGN KEY(to_account_id) REFERENCES accounts (id)
+);
+```
+
+Two things to notice:
+
+- The order — `accounts` is created before `transfers`, because `transfers` points at it. `downgrade()` drops them in the reverse order, `transfers` first, for the same reason.
+- After `alembic upgrade head`, `\dt` in `psql` lists `accounts`, `users`, `transfers` and `alembic_version`.
+
+Models can also be split across several files instead of one `models.py` — but every one of those files has to be imported somewhere, or (as the previous follow-up showed) `Base.metadata` never hears about it, and neither does Alembic.
+
+**2. `create_all` first, then Alembic: what actually goes wrong.** Step 1 — the app's `create_all` makes all three tables:
+
+```
+ public | accounts  | table | postgres
+ public | transfers | table | postgres
+ public | users     | table | postgres
+```
+
+Step 2 — now Alembic is brought in, and the "first" migration is autogenerated. The tables already match the models, so there's nothing to write:
+
+```python
+def upgrade() -> None:
+    """Upgrade schema."""
+    # ### commands auto generated by Alembic - please adjust! ###
+    pass
+    # ### end Alembic commands ###
+```
+
+Step 3 — a teammate (or a new server) builds a brand-new database from the migrations alone, with `alembic upgrade head`:
+
+```
+Running upgrade  -> c4db74d1fde9, create tables
+```
+
+```
+ Schema |      Name       | Type  |  Owner
+--------+-----------------+-------+----------
+ public | alembic_version | table | postgres
+```
+
+The upgrade "worked", but the new database has **no `accounts`, `users` or `transfers` table at all** — because the history says the first step was "do nothing". That's why, in a project that uses Alembic, the very first tables come from the first migration (section 3 below) and `create_all` is taken out of the app (section 6 below).
+
+**3. Where Alembic commands run.** In a terminal, from the project folder — on Windows that's PowerShell or the VS Code terminal, with your virtual environment active. Typed by a person, they look like every command in this doc:
+
+```
+alembic revision --autogenerate -m "add account_type to accounts"
+alembic upgrade head
+```
+
+The app never runs them: not one file in `app/` mentions Alembic (checked with a search). On a real server, someone puts the same command into the start-up script, in front of the server command. This exact `start.sh` was run for real against an empty database:
+
+```
+alembic upgrade head && uvicorn app.main:app --port 8300
+```
+
+```
+INFO  [alembic.runtime.migration] Running upgrade  -> 141c5ee9a25c, create accounts users transfers
+INFO:     Started server process [489]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8300 (Press CTRL+C to quit)
+```
+
+- `alembic upgrade head` runs first and brings the database up to date.
+- `&&` means "only if that worked, run the next command".
+- `uvicorn ...` then starts the app, which finds every table already in place.
+
+**4. The routers and `env.py` both import `models.py`.** A search across this app, with routers in `app/routers/accounts.py` and `app/routers/transfers.py`, finds three imports:
+
+```
+app/routers/accounts.py:6:from app.models import Account
+app/routers/transfers.py:6:from app.models import Transfer
+alembic/env.py:23:from app.models import Base
+```
+
+- `from app.models import Account` in `accounts.py` — the router needs the `Account` class to read and write rows, for example `select(Account)`.
+- `from app.models import Transfer` in `transfers.py` — the same, for transfers.
+- `from app.models import Base` in `env.py` — Alembic needs `Base.metadata`, the list of every table's shape.
+
+To see who actually loads the file, one line was added to the top of `models.py` that prints a message, with the id of the program running it:
+
+```
+=== the app (one program) ===
+models.py is being executed (process id 424)
+GET /accounts  []
+GET /transfers []
+=== alembic (another program) ===
+models.py is being executed (process id 429)
+141c5ee9a25c (head)
+```
+
+- In the app, `models.py` ran **once**, even though two routers import it. Python loads a file once per program and hands every importer that same loaded copy (the same rule doc 03 showed for the `accounts` dict).
+- `alembic current` loaded it again, with a **different process id** — because it's a completely separate program, started from the terminal.
+
+### Connecting back
+
+One `models.py` can describe every table, and it is the single place both programs read: the app's routers use its classes to handle rows, and Alembic, through `env.py`, uses its `Base` to handle table shapes. Alembic is run from a terminal — by you while developing, or by a start-up script before the server starts — and from the first table onward it, not `create_all`, is what creates and changes the tables.
+
 ---
 
 ## 3. Generating and applying the first real migration
