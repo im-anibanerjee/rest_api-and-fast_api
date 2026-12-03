@@ -1,10 +1,10 @@
-# 06 — Layered Architecture & the Repository Pattern, part 1 of 2: why layers, the new folders, and how the router connects to every layer (FastAPI)
+# 06 — Layered Architecture & the Repository Pattern, part 1 of 3: why layers, the new folders, and how the router connects to every layer (FastAPI)
 
 This is doc 6, and it's a different kind of doc than 03–05. Those were each about one FastAPI *feature* (routers, async SQLAlchemy, Alembic). This one is about *how you organize the code around those features* once an app has more than a couple of routes — specifically, the pattern where routes don't talk to the database directly, but go through a **service** layer (business rules) which in turn goes through a **repository** (an interface, not a specific database) to actually read and write data. This is the same shape as the layered pattern used on the real NPR Intelligence Suite work codebase — API → Services → Domain → Repositories — so this doc builds a small, honest version of it instead of just describing it in the abstract.
 
 Everything below is the real doc 04/05 Accounts API, restructured into these layers, run for real against the same PostgreSQL database — plus a real attempt (including a real bug that showed up and had to be fixed) at proving the whole point of the pattern: that the actual database can be swapped out for a fake one without touching a single route.
 
-This is part 1 of doc 06. It covers why the code is split into layers (section 1), followed straight away by the follow-up question on section 1 — where the new folders came from, what a router, a service, a repository interface and the domain each are, why there are two `Account` classes, how the router is connected to the service, the repository and the domain, and why the rule isn't just a `Depends`. **Part 2**, `06 fastapi layered architecture and repository pattern_2.md`, covers the repository interface and its two implementations (section 2), wiring it all together (section 3), and swapping the repository (section 4), plus the interview and practice questions for the whole of doc 06.
+This is part 1 of doc 06. It covers why the code is split into layers (section 1), followed straight away by the first follow-up question on section 1 — where the new folders came from, what a router, a service, a repository interface and the domain each are, why there are two `Account` classes, how the router is connected to the service, the repository and the domain, and why the rule isn't just a `Depends`. **Part 2**, `06 fastapi layered architecture and repository pattern_2.md`, continues with the second follow-up question on section 1: why a repository and a domain are needed at all, and a whole application, file by file, run end to end. **Part 3**, `06 fastapi layered architecture and repository pattern_3.md`, covers the repository interface and its two implementations (section 2), wiring it all together (section 3), and swapping the repository (section 4), plus the interview and practice questions for the whole of doc 06.
 
 ---
 
@@ -239,18 +239,44 @@ What each part does:
 - `__init__.py` in each new folder — the same empty marker file doc 03 explained, so `from app.services.account_service import AccountService` works.
 - `models.py` — still here, still the database table. Nothing moved out of it.
 - `routers/accounts.py` — same routes as before, but its body now calls the service instead of SQLAlchemy.
-- `routers/transfers.py` — left alone on purpose (see the scope note in section 3, in part 2).
+- `routers/transfers.py` — left alone on purpose (see the scope note in section 3, in part 3).
 
 The same files, sorted by layer:
 
 ![Doc 06's new folders sorted by layer](../diagrams/doc06_folders_and_layers.png)
 
-**2. What each layer is, in code.** The full files are in section 1 above and sections 2–3 (in part 2). Here is the one piece of each that shows its job.
+**2. What each layer is, in code.** The full files are in section 1 above and sections 2–3 (in part 3). Here is the one piece of each that shows its job.
 
 *Router* — HTTP only:
 
 ```python
 # app/routers/accounts.py
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.dependencies import Pagination, get_account_or_404, get_account_service
+from app.domain.account import Account
+from app.services.account_service import AccountService
+
+router = APIRouter(prefix="/accounts", tags=["accounts"])
+
+
+class AccountIn(BaseModel):
+    holder: str = Field(min_length=2, max_length=50)
+    balance: float = Field(ge=0)
+
+
+class AccountOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    holder: str
+    balance: float
+
+
+# list_accounts, get_account, update_balance: see section 3 (in part 3)
+
+
 @router.post("", status_code=201, response_model=AccountOut)
 async def create_account(
     account_in: AccountIn,
@@ -261,8 +287,12 @@ async def create_account(
 
 What each part does:
 
+- `from app.dependencies import ... get_account_service` — `get_account_service` is defined in `app/dependencies.py` (piece 4 below); this line brings it into the router.
+- `from app.services.account_service import AccountService` — the service class, used as the type of `service`.
+- `from app.domain.account import Account` — the domain `Account`, used as a type in the other routes.
+- `class AccountIn(BaseModel)`, `class AccountOut(BaseModel)` — defined right here in the router file, so they need no import: `AccountIn` is the JSON coming in, `AccountOut` the JSON going out.
 - `@router.post("", status_code=201, response_model=AccountOut)` — HTTP things: the method, the status code, the JSON shape going out.
-- `account_in: AccountIn` — Pydantic reads and checks the JSON body, same as doc 02.
+- `account_in: AccountIn` — Pydantic reads and checks the JSON body into an `AccountIn` object, same as doc 02. It's not an integer: it holds `account_in.holder` and `account_in.balance`.
 - `service: AccountService = Depends(get_account_service)` — the route asks FastAPI to hand it a service. It never builds one itself.
 - `return await service.create_account(...)` — the route's whole body. It passes the data on and returns whatever comes back. No `AsyncSession`, no `select`, no `commit` anywhere.
 
@@ -270,6 +300,10 @@ What each part does:
 
 ```python
 # app/services/account_service.py
+from app.domain.account import Account
+from app.repositories.base import AccountRepository
+
+
 class AccountService:
     def __init__(self, repo: AccountRepository):
         self._repo = repo
@@ -282,6 +316,7 @@ class AccountService:
 
 What each part does:
 
+- `from app.repositories.base import AccountRepository` — the service imports the *contract* from `base.py`, never a specific repository. `from app.domain.account import Account` is for the return type.
 - `def __init__(self, repo: AccountRepository)` — the service is handed a repository when it's built. The type is `AccountRepository`, the interface from `base.py`, so any repository that keeps the promise is accepted.
 - `if balance < 0: raise ValueError(...)` — the business rule. Notice it raises a plain Python `ValueError`, not an `HTTPException`. The service doesn't know HTTP exists.
 - `return await self._repo.add(holder, balance)` — once the rule passes, it asks the repository to store the account. It doesn't know which database is underneath.
@@ -290,6 +325,11 @@ What each part does:
 
 ```python
 # app/repositories/base.py
+from abc import ABC, abstractmethod
+
+from app.domain.account import Account
+
+
 class AccountRepository(ABC):
     @abstractmethod
     async def get(self, account_id: int) -> Account | None: ...
@@ -306,6 +346,7 @@ class AccountRepository(ABC):
 
 What each part does:
 
+- `from abc import ABC, abstractmethod` — Python's built-in tools for abstract classes. `from app.domain.account import Account` is for the return types.
 - `class AccountRepository(ABC)` — a class that can never be used on its own. It only exists to be inherited from.
 - `@abstractmethod` on each method — "every repository must write its own version of this". The `...` body means "no code here, on purpose".
 - `-> Account` / `-> Account | None` / `-> list[Account]` — every method hands back the *domain* `Account`, never a database row. That's what lets the service stay database-free.
@@ -343,6 +384,17 @@ TypeError: Can't instantiate abstract class HalfFinishedRepository without an im
 
 ```python
 # app/repositories/sqlalchemy_repo.py
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domain.account import Account
+from app.models import Account as AccountModel
+from app.repositories.base import AccountRepository
+
+
+class SqlAlchemyAccountRepository(AccountRepository):
+    # __init__, _to_domain, get, list, update_balance: see section 2 (in part 3)
+
     async def add(self, holder: str, balance: float) -> Account:
         row = AccountModel(holder=holder, balance=balance)
         self._session.add(row)
@@ -353,6 +405,13 @@ TypeError: Can't instantiate abstract class HalfFinishedRepository without an im
 
 ```python
 # app/repositories/in_memory.py
+from app.domain.account import Account
+from app.repositories.base import AccountRepository
+
+
+class InMemoryAccountRepository(AccountRepository):
+    # __init__, get, list, update_balance: see section 2 (in part 3)
+
     async def add(self, holder: str, balance: float) -> Account:
         account = Account(id=self._next_id, holder=holder, balance=balance)
         self._accounts[self._next_id] = account
@@ -362,6 +421,8 @@ TypeError: Can't instantiate abstract class HalfFinishedRepository without an im
 
 What each part does:
 
+- `class ...(AccountRepository)` in both, after `from app.repositories.base import AccountRepository` — both sign the contract from `base.py`.
+- `from app.models import Account as AccountModel` — only in `sqlalchemy_repo.py`: the database table, nicknamed `AccountModel` so it doesn't clash with the domain `Account`.
 - Same method name, same arguments, same return type (`Account`) in both — that's the promise from `base.py`.
 - `AccountModel(...)`, `commit`, `refresh` — the real one writes a row to PostgreSQL through SQLAlchemy (doc 04).
 - `return self._to_domain(row)` — converts the database row into a plain domain `Account` before handing it back.
@@ -371,6 +432,9 @@ What each part does:
 
 ```python
 # app/domain/account.py
+from dataclasses import dataclass
+
+
 @dataclass
 class Account:
     id: int
@@ -380,6 +444,7 @@ class Account:
 
 What each part does:
 
+- `from dataclasses import dataclass` — Python's built-in `dataclass` helper; the only import this file has.
 - `@dataclass` — writes `__init__`, `__repr__` and `__eq__` for you (explained in section 1 above).
 - `id`, `holder`, `balance` — the three facts that make an account. No table name, no columns, no FastAPI, no Pydantic.
 
@@ -387,6 +452,10 @@ What each part does:
 
 ```python
 # app/models.py (unchanged from doc 04)
+from sqlalchemy import Float, String
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
 class Base(DeclarativeBase):
     pass
 
@@ -458,7 +527,22 @@ Only one line in the accounts code imports `app.models`: line 5 of `sqlalchemy_r
 **4. How the router is connected to the service, the repository and the domain.** `app/main.py` doesn't change in doc 06: it still plugs the router in with `app.include_router(accounts.router)`, the line from doc 03. The new connections are all in `dependencies.py`:
 
 ```python
-# app/dependencies.py
+# app/dependencies.py (the parts used here; Pagination, verify_api_key and get_account_or_404 are in the same file)
+from collections.abc import AsyncGenerator
+
+from fastapi import Depends
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from app.repositories.base import AccountRepository
+from app.repositories.sqlalchemy_repo import SqlAlchemyAccountRepository
+from app.services.account_service import AccountService
+
+DATABASE_URL = "postgresql+asyncpg://postgres:postgres@localhost/fastapi_demo"
+
+engine = create_async_engine(DATABASE_URL)
+SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
+
+
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     async with SessionLocal() as session:
         yield session
@@ -474,9 +558,11 @@ def get_account_service(repo: AccountRepository = Depends(get_account_repository
 
 What each part does:
 
+- The `from app.repositories...` and `from app.services...` lines — `dependencies.py` is the one file that imports the real repository *and* the service, because it's the file that connects them.
+- `DATABASE_URL`, `engine`, `SessionLocal` — unchanged from doc 04.
 - `get_db()` — unchanged from doc 04. Opens one database session per request.
-- `get_account_repository(db = Depends(get_db))` — receives that session and wraps it in the real repository. This is the *only* line in the app that picks PostgreSQL. Section 4 (in part 2) swaps it for the in-memory one without touching anything else.
-- `get_account_service(repo = Depends(get_account_repository))` — receives the repository and wraps it in the service.
+- `get_account_repository(db = Depends(get_db))` — receives that session and wraps it in the real repository. This is the *only* line in the app that picks PostgreSQL. Section 4 (in part 3) swaps it for the in-memory one without touching anything else.
+- `get_account_service(repo = Depends(get_account_repository))` — receives the repository and wraps it in the service. **This is the `get_account_service` that `routers/accounts.py` imports.**
 - And in the router, `service: AccountService = Depends(get_account_service)` — the route asks for the last link of the chain. FastAPI walks the chain backwards for it: to build the service it needs a repository, to build the repository it needs a session.
 
 So there are two steps on every request. Step A: FastAPI builds the chain. Step B: the route runs and each layer calls the one below it:
@@ -534,7 +620,7 @@ Real output:
 
 (The `id` is 2 because an earlier test had already saved one account in this database.) The session went into the repository, the repository went into the service, and the service went into the route — all by `Depends`, with no `SqlAlchemyAccountRepository(...)` or `AccountService(...)` written inside any route.
 
-Step B, proven for real. This script replaces the repository with a printing in-memory one (the same `dependency_overrides` as section 4, in part 2) and adds prints around the service's `create_account`:
+Step B, proven for real. This script replaces the repository with a printing in-memory one (the same `dependency_overrides` as section 4, in part 3) and adds prints around the service's `create_account`:
 
 ```python
 # trace_one_request.py
@@ -699,8 +785,8 @@ The dependency protected the HTTP route (400), but the nightly job saved `-750.0
 - **Doc 03** gave you routers (split by *topic*: accounts, transfers) and `Depends`. Doc 06 splits one topic by *job* (HTTP, rules, storage, the data's shape), and uses doc 03's `Depends` as the wiring between those jobs.
 - **Doc 04** gave you `models.py` and `get_db`. Both are still here: in the accounts code, `models.py` is now read only by `sqlalchemy_repo.py`, and `get_db` is the first link of the chain.
 - **Doc 05's** Alembic is untouched: it still reads `Base` from `models.py`.
-- **Section 4 (in part 2)** uses this wiring for its real purpose: one `dependency_overrides` line replaces the repository, and the router, the service and the domain don't change at all.
+- **Section 4 (in part 3)** uses this wiring for its real purpose: one `dependency_overrides` line replaces the repository, and the router, the service and the domain don't change at all.
 
 ---
 
-*Continued in part 2, `06 fastapi layered architecture and repository pattern_2.md`: section 2 (the repository interface and its two implementations) onward, plus the interview and practice questions for all of doc 06.*
+*Continued in part 2, `06 fastapi layered architecture and repository pattern_2.md`: the second follow-up question on section 1 — why a repository and a domain are needed, and a whole application run end to end. Sections 2–4 and the interview and practice questions are in part 3.*
