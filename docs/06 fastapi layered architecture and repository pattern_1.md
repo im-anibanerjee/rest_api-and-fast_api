@@ -1,10 +1,10 @@
-# 06 — Layered Architecture & the Repository Pattern, part 1 of 2: the four layers, two repositories, and swapping them (FastAPI)
+# 06 — Layered Architecture & the Repository Pattern, part 1 of 2: why layers, the new folders, and how the router connects to every layer (FastAPI)
 
 This is doc 6, and it's a different kind of doc than 03–05. Those were each about one FastAPI *feature* (routers, async SQLAlchemy, Alembic). This one is about *how you organize the code around those features* once an app has more than a couple of routes — specifically, the pattern where routes don't talk to the database directly, but go through a **service** layer (business rules) which in turn goes through a **repository** (an interface, not a specific database) to actually read and write data. This is the same shape as the layered pattern used on the real NPR Intelligence Suite work codebase — API → Services → Domain → Repositories — so this doc builds a small, honest version of it instead of just describing it in the abstract.
 
 Everything below is the real doc 04/05 Accounts API, restructured into these layers, run for real against the same PostgreSQL database — plus a real attempt (including a real bug that showed up and had to be fixed) at proving the whole point of the pattern: that the actual database can be swapped out for a fake one without touching a single route.
 
-This is part 1 of doc 06. It covers why the code is split into layers (section 1), the repository interface and its two implementations (section 2), wiring it all together (section 3), and swapping the repository (section 4). **Part 2**, `06 fastapi layered architecture and repository pattern_2.md`, has the follow-up questions — where the new folders came from, what a service, a repository interface and the domain are, why there are two `Account` classes, how the router is connected to all of it, and why the rule isn't just a `Depends` — plus the interview and practice questions for the whole of doc 06.
+This is part 1 of doc 06. It covers why the code is split into layers (section 1), followed straight away by the follow-up question on section 1 — where the new folders came from, what a router, a service, a repository interface and the domain each are, why there are two `Account` classes, how the router is connected to the service, the repository and the domain, and why the rule isn't just a `Depends`. **Part 2**, `06 fastapi layered architecture and repository pattern_2.md`, covers the repository interface and its two implementations (section 2), wiring it all together (section 3), and swapping the repository (section 4), plus the interview and practice questions for the whole of doc 06.
 
 ---
 
@@ -146,337 +146,561 @@ Notice the business rule — `balance` can't go negative — lives in exactly on
 
 Doc 03 introduced `APIRouter` to split routes by *topic*. This doc splits each topic by *responsibility* — HTTP in the router, rules in the service, storage behind the repository. The two are independent: you can (and this app does) have multiple routers, each one wired to its own service/repository stack.
 
-Confused about where `domain/`, `repositories/` and `services/` suddenly came from, why `Account` is in `domain/account.py` when it was in `models.py`, what `base.py` is, or why the rule isn't just a `Depends`? The follow-up question that answers all of these, step by step, is in part 2.
-
----
-
-## 2. The repository interface, and two real implementations of it
+**Follow-up question: "Doc 06 says the rule 'an account's balance can never go negative' ends up copy-pasted into every route — but we have `Depends` for that, right? Then why split into layers again? Under the four-layers diagram, `class Account` is in `app/domain/account.py` — I thought classes like `Account` and `User` were in `models.py`, so why is it in `account.py`? And what is `base.py`? Before this, the folder was `app/` with `__init__.py`, `main.py`, `models.py`, `dependencies.py`, and `routers/` with `__init__.py`, `accounts.py`, `transfers.py`. Where did `repositories/sqlalchemy_repo.py`, `repositories/in_memory.py`, `repositories/base.py` and `services/account_service.py` suddenly come from? What is doc 06 doing, and how is it different from the others? I understood routers, but what is a service, what is a repository interface, and what is the domain? And docs 01–04 explained routers using the `app/` folder, where each router lives in `accounts.py`, `transfers.py` and so on — here, explain how the router is connected to the repositories, the domain and the services, and how it all gets connected in this layered architecture."**
 
 ### Simple version
 
-An "interface" in Python isn't a language keyword — it's a base class made of `@abstractmethod`s that can never be instantiated on its own (`ABC` enforces that). Anything that inherits from it and fills in every abstract method counts as "a valid `AccountRepository`," and nothing above it cares which one it actually got.
+**What doc 06 is doing, and how it's different.** Docs 01–05 each taught one new FastAPI *feature*: routes, validation, routers, the database, Alembic. Doc 06 teaches no new feature. It takes the same Accounts app from docs 04/05 and *re-organizes the code inside it*. Same routes, same database, same JSON out. But the code that used to be piled into `routers/accounts.py` is now sorted into four jobs, and each job has its own folder. That's where the new folders come from. They are not new FastAPI features. They are new *drawers* for code that already existed.
+
+**The four jobs:**
+
+- **Router** (`routers/accounts.py`) — the one you know. It speaks HTTP: it receives the request and sends back JSON. In doc 06 it does nothing else. It no longer touches the database.
+- **Service** (`services/account_service.py`) — the rules of the business. "A balance can't be negative." "You can't transfer more money than you have." The service decides *whether* something is allowed. It doesn't know about HTTP, and it doesn't know which database is used.
+- **Repository** (`repositories/`) — the only code that stores and fetches data. "Save this account." "Give me account 5."
+  - `base.py` is the **repository interface**: a list of the methods every repository must have (`get`, `list`, `add`, `update_balance`), with no real code inside them. It's a promise, not a worker.
+  - `sqlalchemy_repo.py` keeps that promise using the real PostgreSQL database.
+  - `in_memory.py` keeps the same promise using a plain Python dict, for tests.
+- **Domain** (`domain/account.py`) — the plain definition of what an account *is*: an id, a holder, a balance. Every layer hands this same object to the next one.
+
+**The two `Account` classes.** `models.py` still exists, and it still has `Account`. That one is the *database table* (SQLAlchemy). `domain/account.py` has a *second*, plain `Account`: just three fields, with no database attached. In the accounts code, only `sqlalchemy_repo.py` uses the table one. Everything else uses the plain one.
+
+**How the router gets connected to all of this.** Through `Depends`, exactly like doc 03. The route asks for an `AccountService`. `dependencies.py` builds it in a chain: open a database session, wrap it in a repository, wrap the repository in a service, hand the service to the route. Then, when the route runs, each layer calls only the one below it: router → service → repository → database. The answer comes back up as a domain `Account`, and the router turns it into JSON.
+
+**`Depends` vs layers.** They don't compete. `Depends` is *how* a route gets something handed to it. Layers are *where* the code lives. Doc 06 still uses `Depends`: it uses it to hand the service to the route. The rule goes in the service, not in a dependency, because a dependency runs only when an HTTP request comes in. A nightly script or a background job never goes through a route, so it would skip a rule that lives in a dependency. A rule in the service runs no matter who calls it.
 
 ### Real-life example
 
-A USB port is an interface. Your laptop doesn't need fifteen different kinds of ports for fifteen different kinds of mice — any device that honors the USB spec plugs into the one port. `AccountRepository` is the "spec"; `SqlAlchemyAccountRepository` and `InMemoryAccountRepository` below are two different "devices" that both honor it.
+A restaurant:
+
+- **Waiter = router.** Takes your order at the table and brings the plate back. The waiter doesn't cook, and doesn't decide whether the kitchen is allowed to make it.
+- **Head chef = service.** Knows the rules: "no peanuts for table 4, they're allergic", "no fish after 10pm". Every order goes through the chef, whether it came from a waiter, a phone call or a delivery app.
+- **Storeroom keeper = repository.** Fetches ingredients and puts them away. The chef just says "give me 2 kg of rice". He doesn't care which shelf, fridge or supplier it comes from.
+- **The storeroom's order form = `base.py`.** A printed form listing what you can ask the storeroom for: fetch, list, add, update. Whoever runs the storeroom — the main storeroom (PostgreSQL) or a small practice cupboard in the training kitchen (the in-memory dict) — must accept every request on that form.
+- **The recipe card's description of "rice" = domain.** What rice *is*. It's the same description whether the rice is in the sack, on the chef's counter or on your plate.
+- **The warehouse's stock sheet = `models.py`.** How the warehouse records rice in its own system: shelf code, batch number. Only the storeroom keeper reads that sheet. The chef never sees it.
+- **The shift rota = `Depends` in `dependencies.py`.** At the start of every order it decides who works with whom: "this waiter takes orders to this chef, and this chef uses this storeroom." The rota connects the people. It doesn't decide the rules for the food — that's the chef.
 
 ### Real-world use case
 
-This is what makes a repository swappable in practice, not just in theory: a real PostgreSQL-backed one for production, and a plain-dict in-memory one for fast tests that don't need a real database spun up at all.
+At work on the NPR Intelligence Suite, the code is split exactly like this: API → Services → Domain → Repositories. The business rules live in services, so a scheduled job, a command-line script and an API route all follow the same rules. Tests replace the real repository with a fake one, so business-logic tests run with no database. And when a data source changes (a table moves to another service, or a cache is added in front of it), only the repository file changes. The routers and services don't change at all.
 
 ### Technical deep dive — proven for real
 
-```python
-# app/repositories/in_memory.py
-from app.domain.account import Account
-from app.repositories.base import AccountRepository
+**1. The folders: before (doc 04/05) and after (doc 06).**
 
+Before, as doc 04's "The folder layout now" showed it, with `alembic.ini` and `alembic/` added next to `app/` in doc 05:
 
-class InMemoryAccountRepository(AccountRepository):
-    """A plain Python dict standing in for a database - same idea as
-    doc 03's accounts dict, but now behind the same interface the real
-    database-backed repository below also implements."""
-
-    def __init__(self):
-        self._accounts: dict[int, Account] = {}
-        self._next_id = 1
-
-    async def get(self, account_id: int) -> Account | None:
-        return self._accounts.get(account_id)
-
-    async def list(self, skip: int, limit: int) -> list[Account]:
-        return list(self._accounts.values())[skip : skip + limit]
-
-    async def add(self, holder: str, balance: float) -> Account:
-        account = Account(id=self._next_id, holder=holder, balance=balance)
-        self._accounts[self._next_id] = account
-        self._next_id += 1
-        return account
-
-    async def update_balance(self, account_id: int, new_balance: float) -> Account | None:
-        account = self._accounts.get(account_id)
-        if account is None:
-            return None
-        account.balance = new_balance
-        return account
+```
+fast_api/
+    alembic.ini
+    alembic/
+    app/
+        __init__.py
+        main.py
+        models.py
+        dependencies.py
+        routers/
+            __init__.py
+            accounts.py
+            transfers.py
 ```
 
-```python
-# app/repositories/sqlalchemy_repo.py
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+After, in doc 06:
 
-from app.domain.account import Account
-from app.models import Account as AccountModel
-from app.repositories.base import AccountRepository
-
-
-class SqlAlchemyAccountRepository(AccountRepository):
-    """The real database-backed repository - same interface as
-    InMemoryAccountRepository above, but every method actually talks to
-    PostgreSQL through the AsyncSession from doc 04/05."""
-
-    def __init__(self, session: AsyncSession):
-        self._session = session
-
-    def _to_domain(self, row: AccountModel) -> Account:
-        """Converts a SQLAlchemy ORM row into a plain domain Account -
-        this is the one place the ORM-specific object type stops
-        existing; everything above this repository only ever sees the
-        plain Account dataclass."""
-        return Account(id=row.id, holder=row.holder, balance=row.balance)
-
-    async def get(self, account_id: int) -> Account | None:
-        row = await self._session.get(AccountModel, account_id)
-        return self._to_domain(row) if row is not None else None
-
-    async def list(self, skip: int, limit: int) -> list[Account]:
-        result = await self._session.execute(select(AccountModel).offset(skip).limit(limit))
-        return [self._to_domain(row) for row in result.scalars().all()]
-
-    async def add(self, holder: str, balance: float) -> Account:
-        row = AccountModel(holder=holder, balance=balance)
-        self._session.add(row)
-        await self._session.commit()
-        await self._session.refresh(row)
-        return self._to_domain(row)
-
-    async def update_balance(self, account_id: int, new_balance: float) -> Account | None:
-        row = await self._session.get(AccountModel, account_id)
-        if row is None:
-            return None
-        row.balance = new_balance
-        await self._session.commit()
-        await self._session.refresh(row)
-        return self._to_domain(row)
+```
+fast_api/
+    alembic.ini                 <- kept from doc 05
+    alembic/                    <- kept from doc 05
+    app/
+        __init__.py
+        main.py                 <- kept from doc 04/05, no changes
+        models.py               <- kept: the SQLAlchemy Account table (doc 04)
+        dependencies.py         <- kept, plus 2 new functions
+        domain/                 <- NEW
+            __init__.py
+            account.py          <- the plain Account @dataclass
+        repositories/           <- NEW
+            __init__.py
+            base.py             <- the repository interface (AccountRepository)
+            sqlalchemy_repo.py  <- the real one: PostgreSQL
+            in_memory.py        <- the fake one: a dict
+        services/               <- NEW
+            __init__.py
+            account_service.py  <- AccountService: the business rules
+        routers/
+            __init__.py
+            accounts.py         <- rewritten: calls the service, no SQLAlchemy
+            transfers.py        <- unchanged: still uses SQLAlchemy directly
 ```
 
-Note `AccountModel._to_domain`: this is the one spot in the whole app where a SQLAlchemy ORM object (`app.models.Account`) gets converted into the framework-agnostic domain object (`app.domain.account.Account`). Everything above this repository — the service, the routers, the response models — only ever sees the plain dataclass.
+What each part does:
 
-### Connecting back
+- `domain/`, `repositories/`, `services/` — three ordinary folders, made by hand. Nothing generated them. FastAPI doesn't know these folders exist, and the names are a common convention, not something FastAPI requires.
+- `__init__.py` in each new folder — the same empty marker file doc 03 explained, so `from app.services.account_service import AccountService` works.
+- `models.py` — still here, still the database table. Nothing moved out of it.
+- `routers/accounts.py` — same routes as before, but its body now calls the service instead of SQLAlchemy.
+- `routers/transfers.py` — left alone on purpose (see the scope note in section 3, in part 2).
 
-This directly extends doc 04's `Account` ORM model and doc 05's Alembic-managed `accounts` table — nothing about the database itself changed. What changed is that the router no longer imports `app.models.Account` or `AsyncSession` at all; it only knows about the domain `Account` and the `AccountService`.
+The same files, sorted by layer:
 
----
+![Doc 06's new folders sorted by layer](../diagrams/doc06_folders_and_layers.png)
 
-## 3. Wiring it together: the one line that decides the backing store
+**2. What each layer is, in code.** The full files are in section 1 above and sections 2–3 (in part 2). Here is the one piece of each that shows its job.
 
-### Simple version
-
-`app/dependencies.py` already had `get_db` (doc 04) — a dependency that hands out a database session. This doc adds two more dependencies on top of it, the same "a dependency with its own dependency" pattern doc 03 introduced with `get_account_or_404(db: AsyncSession = Depends(get_db))`.
-
-### Real-life example
-
-It's a chain of hand-offs: FastAPI resolves `get_db` first (open a session), hands it to `get_account_repository` (wrap the session in the real repository), hands *that* to `get_account_service` (wrap the repository in the service) — and the route only ever asks for the last link in that chain.
-
-### Real-world use case
-
-Having this as its own small function, instead of constructing `SqlAlchemyAccountRepository(db)` inline inside every route, is what makes section 5's swap possible at all — there has to be a single named dependency to override.
-
-### Technical deep dive — proven for real
-
-```python
-# app/dependencies.py (new additions)
-from app.repositories.base import AccountRepository
-from app.repositories.sqlalchemy_repo import SqlAlchemyAccountRepository
-from app.services.account_service import AccountService
-
-
-def get_account_repository(db: AsyncSession = Depends(get_db)) -> AccountRepository:
-    """A dependency with its own dependency, same pattern as get_db itself:
-    FastAPI resolves get_db first, hands the session here, and we wrap it in
-    the SQLAlchemy-backed repository. This is the ONE place in the whole app
-    that decides which concrete repository backs the interface - swap this
-    one line (or override it, see section 5) and every route downstream is
-    talking to a different backing store without knowing it."""
-    return SqlAlchemyAccountRepository(db)
-
-
-def get_account_service(repo: AccountRepository = Depends(get_account_repository)) -> AccountService:
-    return AccountService(repo)
-
-
-async def get_account_or_404(account_id: int, service: AccountService = Depends(get_account_service)):
-    account = await service.get_account(account_id)
-    if account is None:
-        raise HTTPException(status_code=404, detail=f"Account {account_id} not found")
-    return account
-```
-
-And the router, rewritten to go through the service instead of SQLAlchemy directly:
+*Router* — HTTP only:
 
 ```python
 # app/routers/accounts.py
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict, Field
-
-from app.dependencies import Pagination, get_account_or_404, get_account_service
-from app.domain.account import Account
-from app.services.account_service import AccountService
-
-router = APIRouter(prefix="/accounts", tags=["accounts"])
-
-
-class AccountIn(BaseModel):
-    holder: str = Field(min_length=2, max_length=50)
-    balance: float = Field(ge=0)
-
-
-class AccountOut(BaseModel):
-    # from_attributes=True still matters here even though nothing SQLAlchemy
-    # is involved anymore - it's what lets this model read fields off the
-    # plain Account *dataclass* the service/repository hand back, not just
-    # off a dict. The router has no idea (and no way to tell) whether that
-    # dataclass came from Postgres or from a plain Python dict.
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-    holder: str
-    balance: float
-
-
-@router.get("", response_model=list[AccountOut])
-async def list_accounts(
-    pagination: Pagination = Depends(),
-    service: AccountService = Depends(get_account_service),
-):
-    return await service.list_accounts(pagination.skip, pagination.limit)
-
-
-@router.get("/{account_id}", response_model=AccountOut)
-async def get_account(account: Account = Depends(get_account_or_404)):
-    return account
-
-
 @router.post("", status_code=201, response_model=AccountOut)
 async def create_account(
     account_in: AccountIn,
     service: AccountService = Depends(get_account_service),
 ):
     return await service.create_account(account_in.holder, account_in.balance)
-
-
-@router.patch("/{account_id}/balance", response_model=AccountOut)
-async def update_balance(
-    new_balance: float,
-    account: Account = Depends(get_account_or_404),
-    service: AccountService = Depends(get_account_service),
-):
-    return await service.update_balance(account.id, new_balance)
 ```
 
-Verified for real against the live PostgreSQL database, going through the full router → service → repository → SQLAlchemy chain:
+What each part does:
 
-```
-CREATE 201 {'id': 1, 'holder': 'Layered Larry', 'balance': 500.0}
-GET 200 {'id': 1, 'holder': 'Layered Larry', 'balance': 500.0}
-LIST 200 [{'id': 1, 'holder': 'Layered Larry', 'balance': 500.0}]
-PATCH 200 {'id': 1, 'holder': 'Layered Larry', 'balance': 750.0}
-404 404 {'detail': 'Account 999999 not found'}
-```
+- `@router.post("", status_code=201, response_model=AccountOut)` — HTTP things: the method, the status code, the JSON shape going out.
+- `account_in: AccountIn` — Pydantic reads and checks the JSON body, same as doc 02.
+- `service: AccountService = Depends(get_account_service)` — the route asks FastAPI to hand it a service. It never builds one itself.
+- `return await service.create_account(...)` — the route's whole body. It passes the data on and returns whatever comes back. No `AsyncSession`, no `select`, no `commit` anywhere.
 
-Identical behavior to doc 04/05's direct-SQLAlchemy version — which is the point: this refactor changed *where* the logic lives, not what the API does.
-
-**Scope note:** `routers/transfers.py` was deliberately left talking to SQLAlchemy directly in this app, rather than also being pushed through a repository. Not every route earns this treatment — `transfers` is a single simple two-row update with no independent business rule of its own yet, and forcing every last endpoint through a repository "because the pattern exists" is how you end up with ceremony instead of value. Layer the parts of an app that actually benefit from it (here, `accounts`, because section 5 needs a swappable backing store); leave the rest alone until it actually grows a reason to change.
-
-### Connecting back
-
-This is the dependency-injection mechanism from doc 03 section 7 (`app.dependency_overrides`), used here for the first time for its real purpose instead of just being described.
-
----
-
-## 4. The actual proof: swapping the repository with `app.dependency_overrides`
-
-### Simple version
-
-The whole reason this pattern exists is the claim "you can swap the backing store without touching a route." A claim like that is worth actually testing, not just believing.
-
-### Real-life example
-
-It's like unplugging a real keyboard and plugging in a different brand, mid-task, and checking the laptop still types correctly — if it only works with one specific keyboard, the "interface" wasn't really an interface.
-
-### Real-world use case
-
-This is exactly what you'd do in a real test suite: override `get_account_repository` to return `InMemoryAccountRepository()` so your tests for the *business logic* run in milliseconds and need no real database at all, while production keeps using the real `SqlAlchemyAccountRepository`.
-
-### Technical deep dive — tested for real, including a real bug
-
-First attempt — override the dependency with a plain `lambda` that builds a fresh repository:
+*Service* — the rules:
 
 ```python
-from app.dependencies import get_account_repository
-from app.repositories.in_memory import InMemoryAccountRepository
+# app/services/account_service.py
+class AccountService:
+    def __init__(self, repo: AccountRepository):
+        self._repo = repo
 
-app.dependency_overrides[get_account_repository] = lambda: InMemoryAccountRepository()
+    async def create_account(self, holder: str, balance: float) -> Account:
+        if balance < 0:
+            raise ValueError("balance cannot be negative")
+        return await self._repo.add(holder, balance)
+```
 
-with TestClient(app) as client:
-    r = client.post("/accounts", json={"holder": "In-Memory Ivy", "balance": 100})
-    print("CREATE", r.status_code, r.json())
-    acc_id = r.json()["id"]
-    r = client.get(f"/accounts/{acc_id}")
-    print("GET", r.status_code, r.json())
+What each part does:
+
+- `def __init__(self, repo: AccountRepository)` — the service is handed a repository when it's built. The type is `AccountRepository`, the interface from `base.py`, so any repository that keeps the promise is accepted.
+- `if balance < 0: raise ValueError(...)` — the business rule. Notice it raises a plain Python `ValueError`, not an `HTTPException`. The service doesn't know HTTP exists.
+- `return await self._repo.add(holder, balance)` — once the rule passes, it asks the repository to store the account. It doesn't know which database is underneath.
+
+*Repository interface* — the promise:
+
+```python
+# app/repositories/base.py
+class AccountRepository(ABC):
+    @abstractmethod
+    async def get(self, account_id: int) -> Account | None: ...
+
+    @abstractmethod
+    async def list(self, skip: int, limit: int) -> list[Account]: ...
+
+    @abstractmethod
+    async def add(self, holder: str, balance: float) -> Account: ...
+
+    @abstractmethod
+    async def update_balance(self, account_id: int, new_balance: float) -> Account | None: ...
+```
+
+What each part does:
+
+- `class AccountRepository(ABC)` — a class that can never be used on its own. It only exists to be inherited from.
+- `@abstractmethod` on each method — "every repository must write its own version of this". The `...` body means "no code here, on purpose".
+- `-> Account` / `-> Account | None` / `-> list[Account]` — every method hands back the *domain* `Account`, never a database row. That's what lets the service stay database-free.
+
+The promise is enforced by Python, not by memory. A repository that forgets one method:
+
+```python
+# broken_repo.py
+from app.repositories.base import AccountRepository
+
+
+class HalfFinishedRepository(AccountRepository):
+    '''
+    forgets update_balance on purpose
+    '''
+
+    async def get(self, account_id): ...
+    async def list(self, skip, limit): ...
+    async def add(self, holder, balance): ...
+
+
+try:
+    HalfFinishedRepository()
+except TypeError as exc:
+    print("TypeError:", exc)
 ```
 
 Real output:
 
 ```
-CREATE (in-memory) 201 {'id': 1, 'holder': 'In-Memory Ivy', 'balance': 100.0}
-GET (in-memory)    404 {'detail': 'Account 1 not found'}
-LIST (in-memory)   200 []
+TypeError: Can't instantiate abstract class HalfFinishedRepository without an implementation for abstract method 'update_balance'
 ```
 
-That's a real bug, caught by actually running it rather than assuming the pattern "just works": `GET` immediately after `CREATE` couldn't find the account it had just created. The reason is the same mechanism that makes dependency injection useful in the first place — FastAPI calls `get_account_repository` fresh, once per request, exactly like it calls the real one. `lambda: InMemoryAccountRepository()` builds a *brand-new, empty* dict on every single call. The `CREATE` request got its own private dict with one account in it; the `GET` request got a *different*, empty dict a moment later. The real `SqlAlchemyAccountRepository` doesn't have this problem because its "memory" is the actual Postgres database — a single shared thing sitting outside the app entirely — not something that lives inside the repository object itself.
-
-The fix: override with a function that always returns the *same* instance, so the in-memory dict is shared across requests the same way the real database is:
+*Repository implementations* — two ways to keep the same promise:
 
 ```python
-shared_repo = InMemoryAccountRepository()
-app.dependency_overrides[get_account_repository] = lambda: shared_repo
+# app/repositories/sqlalchemy_repo.py
+    async def add(self, holder: str, balance: float) -> Account:
+        row = AccountModel(holder=holder, balance=balance)
+        self._session.add(row)
+        await self._session.commit()
+        await self._session.refresh(row)
+        return self._to_domain(row)
+```
+
+```python
+# app/repositories/in_memory.py
+    async def add(self, holder: str, balance: float) -> Account:
+        account = Account(id=self._next_id, holder=holder, balance=balance)
+        self._accounts[self._next_id] = account
+        self._next_id += 1
+        return account
+```
+
+What each part does:
+
+- Same method name, same arguments, same return type (`Account`) in both — that's the promise from `base.py`.
+- `AccountModel(...)`, `commit`, `refresh` — the real one writes a row to PostgreSQL through SQLAlchemy (doc 04).
+- `return self._to_domain(row)` — converts the database row into a plain domain `Account` before handing it back.
+- `self._accounts[self._next_id] = account` — the fake one just puts it in a dict.
+
+*Domain* — what an account is:
+
+```python
+# app/domain/account.py
+@dataclass
+class Account:
+    id: int
+    holder: str
+    balance: float
+```
+
+What each part does:
+
+- `@dataclass` — writes `__init__`, `__repr__` and `__eq__` for you (explained in section 1 above).
+- `id`, `holder`, `balance` — the three facts that make an account. No table name, no columns, no FastAPI, no Pydantic.
+
+**3. Why there are two `Account` classes.** `models.py` was not replaced. It still holds the table:
+
+```python
+# app/models.py (unchanged from doc 04)
+class Base(DeclarativeBase):
+    pass
+
+
+class Account(Base):
+    __tablename__ = "accounts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    holder: Mapped[str] = mapped_column(String(50))
+    balance: Mapped[float] = mapped_column(Float)
+```
+
+Side by side, the two classes behave very differently:
+
+```python
+# two_accounts.py
+from app.domain.account import Account
+from app.models import Account as AccountModel
+
+print("=== app/models.py Account (the database table) ===")
+print("table name:", AccountModel.__tablename__)
+print("columns   :", [c.name for c in AccountModel.__table__.columns])
+row = AccountModel(holder="Ravi Kumar", balance=5000.0)
+print("new row   :", row, "| id before saving:", row.id)
+print("hidden SQLAlchemy state attached:", hasattr(row, "_sa_instance_state"))
+
+print("=== app/domain/account.py Account (plain Python) ===")
+a = Account(id=1, holder="Ravi Kumar", balance=5000.0)
+print("object    :", a)
+print("equal to an identical one:", a == Account(id=1, holder="Ravi Kumar", balance=5000.0))
+print("knows about any table?   :", hasattr(Account, "__tablename__"))
+```
+
+What each part does:
+
+- `from app.models import Account as AccountModel` — both classes are called `Account`, so one gets a nickname when both are imported in the same file. `sqlalchemy_repo.py` uses the exact same nickname.
+- `AccountModel.__tablename__`, `__table__.columns` — the table version knows its table and its columns.
+- `row.id` before saving — the database hasn't given it an id yet.
+- `_sa_instance_state` — a hidden attribute SQLAlchemy attaches to every row object to track changes.
+- `a == Account(...)` and `hasattr(Account, "__tablename__")` — the domain version compares by value and knows nothing about any table.
+
+Real output:
+
+```
+=== app/models.py Account (the database table) ===
+table name: accounts
+columns   : ['id', 'holder', 'balance']
+new row   : <app.models.Account object at 0x7f57e6b76510> | id before saving: None
+hidden SQLAlchemy state attached: True
+=== app/domain/account.py Account (plain Python) ===
+object    : Account(id=1, holder='Ravi Kumar', balance=5000.0)
+equal to an identical one: True
+knows about any table?   : False
+```
+
+And who imports which one, searched for real across the doc 06 accounts code with `grep -rn "^from app.domain.account import\|^from app.models import" app`:
+
+```
+app/repositories/base.py:3:from app.domain.account import Account
+app/repositories/in_memory.py:1:from app.domain.account import Account
+app/repositories/sqlalchemy_repo.py:4:from app.domain.account import Account
+app/repositories/sqlalchemy_repo.py:5:from app.models import Account as AccountModel
+app/routers/accounts.py:5:from app.domain.account import Account
+app/services/account_service.py:1:from app.domain.account import Account
+```
+
+Only one line in the accounts code imports `app.models`: line 5 of `sqlalchemy_repo.py`. That file is the border. Its `_to_domain()` turns the table row into the plain `Account`, and nothing above it ever sees a database object. (Outside the accounts code, `alembic/env.py` still imports `Base` from `app.models` to read the table shapes, and `routers/transfers.py` still uses it directly — both unchanged from doc 05.)
+
+**4. How the router is connected to the service, the repository and the domain.** `app/main.py` doesn't change in doc 06: it still plugs the router in with `app.include_router(accounts.router)`, the line from doc 03. The new connections are all in `dependencies.py`:
+
+```python
+# app/dependencies.py
+async def get_db() -> AsyncGenerator[AsyncSession, None]:
+    async with SessionLocal() as session:
+        yield session
+
+
+def get_account_repository(db: AsyncSession = Depends(get_db)) -> AccountRepository:
+    return SqlAlchemyAccountRepository(db)
+
+
+def get_account_service(repo: AccountRepository = Depends(get_account_repository)) -> AccountService:
+    return AccountService(repo)
+```
+
+What each part does:
+
+- `get_db()` — unchanged from doc 04. Opens one database session per request.
+- `get_account_repository(db = Depends(get_db))` — receives that session and wraps it in the real repository. This is the *only* line in the app that picks PostgreSQL. Section 4 (in part 2) swaps it for the in-memory one without touching anything else.
+- `get_account_service(repo = Depends(get_account_repository))` — receives the repository and wraps it in the service.
+- And in the router, `service: AccountService = Depends(get_account_service)` — the route asks for the last link of the chain. FastAPI walks the chain backwards for it: to build the service it needs a repository, to build the repository it needs a session.
+
+So there are two steps on every request. Step A: FastAPI builds the chain. Step B: the route runs and each layer calls the one below it:
+
+![How routers/accounts.py is connected to the service, the repository and the domain](../diagrams/doc06_how_router_connects.png)
+
+Step A, proven for real. This script adds one print inside the repository's and the service's `__init__`, then sends one request to the real app against PostgreSQL:
+
+```python
+# wiring_chain.py
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.repositories.sqlalchemy_repo import SqlAlchemyAccountRepository
+from app.services.account_service import AccountService
+
+original_repo_init = SqlAlchemyAccountRepository.__init__
+original_service_init = AccountService.__init__
+
+
+def traced_repo_init(self, session):
+    print(f"  b. get_account_repository(): got {type(session).__name__} from get_db, building {type(self).__name__}")
+    original_repo_init(self, session)
+
+
+def traced_service_init(self, repo):
+    print(f"  c. get_account_service(): got {type(repo).__name__}, building {type(self).__name__}")
+    original_service_init(self, repo)
+
+
+SqlAlchemyAccountRepository.__init__ = traced_repo_init
+AccountService.__init__ = traced_service_init
 
 with TestClient(app) as client:
-    r = client.post("/accounts", json={"holder": "In-Memory Ivy", "balance": 100})
-    print("CREATE", r.status_code, r.json())
-    acc_id = r.json()["id"]
-    r = client.get(f"/accounts/{acc_id}")
-    print("GET", r.status_code, r.json())
-    r = client.get("/accounts")
-    print("LIST", r.status_code, r.json())
-    r = client.patch(f"/accounts/{acc_id}/balance", params={"new_balance": 999})
-    print("PATCH", r.status_code, r.json())
-    r = client.get("/accounts/999999")
-    print("404", r.status_code, r.json())
+    print("  a. POST /accounts arrives; FastAPI sees create_account needs Depends(get_account_service)")
+    r = client.post("/accounts", json={"holder": "Ravi Kumar", "balance": 5000})
+    print(f"  d. route create_account() ran with the service -> {r.status_code} {r.json()}")
 ```
 
-Real output, this time correct:
+What each part does:
+
+- `original_repo_init = ...__init__` — keeps the real `__init__` so the traced one can still call it.
+- `traced_repo_init`, `traced_service_init` — print what they were handed, then do the normal work.
+- `SqlAlchemyAccountRepository.__init__ = traced_repo_init` — swaps in the printing version for this test only. No app file was changed.
+- Line `a.` is printed by the test script just before sending; `d.` just after the response comes back.
+
+Real output:
 
 ```
-CREATE (in-memory) 201 {'id': 1, 'holder': 'In-Memory Ivy', 'balance': 100.0}
-GET (in-memory)    200 {'id': 1, 'holder': 'In-Memory Ivy', 'balance': 100.0}
-LIST (in-memory)   200 [{'id': 1, 'holder': 'In-Memory Ivy', 'balance': 100.0}]
-PATCH (in-memory)  200 {'id': 1, 'holder': 'In-Memory Ivy', 'balance': 999.0}
-404 (in-memory)    404 {'detail': 'Account 999999 not found'}
+  a. POST /accounts arrives; FastAPI sees create_account needs Depends(get_account_service)
+  b. get_account_repository(): got AsyncSession from get_db, building SqlAlchemyAccountRepository
+  c. get_account_service(): got SqlAlchemyAccountRepository, building AccountService
+  d. route create_account() ran with the service -> 201 {'id': 2, 'holder': 'Ravi Kumar', 'balance': 5000.0}
 ```
 
-Same routes, same service, same `AccountOut` response model, same 404 behavior — running against a plain Python dict with no database involved at all. Then, clearing the override and confirming the real Postgres data was never touched by any of this:
+(The `id` is 2 because an earlier test had already saved one account in this database.) The session went into the repository, the repository went into the service, and the service went into the route — all by `Depends`, with no `SqlAlchemyAccountRepository(...)` or `AccountService(...)` written inside any route.
+
+Step B, proven for real. This script replaces the repository with a printing in-memory one (the same `dependency_overrides` as section 4, in part 2) and adds prints around the service's `create_account`:
 
 ```python
+# trace_one_request.py
+from fastapi.testclient import TestClient
+
+from app.dependencies import get_account_repository
+from app.main import app
+from app.repositories.in_memory import InMemoryAccountRepository
+from app.services.account_service import AccountService
+
+
+class TracedRepository(InMemoryAccountRepository):
+    '''
+    the in-memory repository, plus one print per call
+    '''
+
+    async def add(self, holder, balance):
+        print(f"  3. REPOSITORY add(): storing holder={holder!r}, balance={balance}")
+        account = await super().add(holder, balance)
+        print(f"  4. REPOSITORY add(): stored, handing back {account}")
+        return account
+
+
+original_create = AccountService.create_account
+
+
+async def traced_create(self, holder, balance):
+    print(f"  2. SERVICE create_account(): checking the rule (balance={balance} must not be negative)")
+    account = await original_create(self, holder, balance)
+    print(f"  5. SERVICE create_account(): rule passed, returning {account}")
+    return account
+
+
+AccountService.create_account = traced_create
+repo = TracedRepository()
+app.dependency_overrides[get_account_repository] = lambda: repo
+
+with TestClient(app) as client:
+    print("  1. ROUTER: POST /accounts arrives, Pydantic checks the JSON body, the route calls the service")
+    r = client.post("/accounts", json={"holder": "Ravi Kumar", "balance": 5000})
+    print(f"  6. ROUTER: response_model=AccountOut turns the Account into JSON -> {r.status_code} {r.json()}")
 app.dependency_overrides.clear()
+```
 
+What each part does:
+
+- `class TracedRepository(InMemoryAccountRepository)` — the in-memory repository with a print before and after `add()`. `super().add(...)` does the real storing.
+- `traced_create` — prints before and after the real `AccountService.create_account`.
+- `app.dependency_overrides[get_account_repository] = lambda: repo` — Step A now builds the service around this repository instead of the PostgreSQL one.
+- Lines 1 and 6 are printed by the test script, just before sending and just after the response.
+
+Real output:
+
+```
+  1. ROUTER: POST /accounts arrives, Pydantic checks the JSON body, the route calls the service
+  2. SERVICE create_account(): checking the rule (balance=5000.0 must not be negative)
+  3. REPOSITORY add(): storing holder='Ravi Kumar', balance=5000.0
+  4. REPOSITORY add(): stored, handing back Account(id=1, holder='Ravi Kumar', balance=5000.0)
+  5. SERVICE create_account(): rule passed, returning Account(id=1, holder='Ravi Kumar', balance=5000.0)
+  6. ROUTER: response_model=AccountOut turns the Account into JSON -> 201 {'id': 1, 'holder': 'Ravi Kumar', 'balance': 5000.0}
+```
+
+Down through router → service → repository, and the same domain `Account(id=1, ...)` object handed back up through every layer until `response_model=AccountOut` turns it into JSON.
+
+**5. `Depends` vs layers: why the rule isn't just a dependency.** Here the rule is written both ways. First as a dependency, then the same rows go through the service:
+
+```python
+# depends_vs_service.py
+import asyncio
+
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.testclient import TestClient
+from pydantic import BaseModel
+
+from app.repositories.in_memory import InMemoryAccountRepository
+from app.services.account_service import AccountService
+
+
+class NewAccount(BaseModel):
+    holder: str
+    balance: float
+
+
+def balance_not_negative(body: NewAccount) -> NewAccount:
+    '''
+    the same rule, written as a dependency instead
+    '''
+    if body.balance < 0:
+        raise HTTPException(status_code=400, detail="balance cannot be negative")
+    return body
+
+
+repo = InMemoryAccountRepository()
+app = FastAPI()
+
+
+@app.post("/accounts", status_code=201)
+async def create_account(body: NewAccount = Depends(balance_not_negative)):
+    return await repo.add(body.holder, body.balance)
+
+
+rows = [("Priya Shah", 3000.0), ("Bad Import", -750.0)]
+
+
+async def nightly_import_without_service():
+    '''
+    a plain python job, no http request involved
+    '''
+    for holder, balance in rows:
+        print("  saved:", await repo.add(holder, balance))
+
+
+async def nightly_import_with_service():
+    '''
+    the same job, but going through the service
+    '''
+    service = AccountService(InMemoryAccountRepository())
+    for holder, balance in rows:
+        try:
+            print("  saved:", await service.create_account(holder, balance))
+        except ValueError as exc:
+            print("  rejected:", holder, "->", exc)
+
+
+print("=== 1. an HTTP request: the dependency runs ===")
 with TestClient(app) as client:
-    r = client.get("/accounts/1")
-    print(r.status_code, r.json())
+    r = client.post("/accounts", json={"holder": "Ravi Kumar", "balance": -500})
+    print(" ", r.status_code, r.json())
+
+print("=== 2. the nightly import job, with the rule only in the dependency ===")
+asyncio.run(nightly_import_without_service())
+
+print("=== 3. the same job, going through AccountService ===")
+asyncio.run(nightly_import_with_service())
 ```
 
+What each part does:
+
+- `balance_not_negative` — the rule as a dependency. It raises `HTTPException`, because a dependency lives in the HTTP world.
+- `Depends(balance_not_negative)` — the route gets the rule for free. This part works fine.
+- `nightly_import_without_service()` — a plain Python job, like a script that loads accounts from a bank's CSV file every night. It calls the repository directly. There is no request, so no dependency runs.
+- `nightly_import_with_service()` — the same rows, but through `AccountService`.
+- `asyncio.run(...)` — runs an `async` function from plain Python, outside FastAPI.
+
+Real output:
+
 ```
-200 {'id': 1, 'holder': 'Layered Larry', 'balance': 750.0}
+=== 1. an HTTP request: the dependency runs ===
+  400 {'detail': 'balance cannot be negative'}
+=== 2. the nightly import job, with the rule only in the dependency ===
+  saved: Account(id=1, holder='Priya Shah', balance=3000.0)
+  saved: Account(id=2, holder='Bad Import', balance=-750.0)
+=== 3. the same job, going through AccountService ===
+  saved: Account(id=1, holder='Priya Shah', balance=3000.0)
+  rejected: Bad Import -> balance cannot be negative
 ```
 
-The Postgres-backed account from section 3 is exactly as it was left — the in-memory detour never touched it, because it's a completely separate repository instance behind the same interface.
+The dependency protected the HTTP route (400), but the nightly job saved `-750.0`, because dependencies only run for requests. Through the service, the same bad row was rejected. That's the whole answer: `Depends` *delivers* things to routes, including the service itself (`get_account_service`). The service is where the rule *lives*, so every caller — route, script, background job — hits it.
 
 ### Connecting back
 
-This is the concrete version of the sentence from doc 03 section 7 about `verify_api_key`/`get_db` overrides being "handy for testing" — here it's not a side note, it's the entire reason this doc's architecture exists. This is also, practically, how the real NPR Intelligence Suite codebase's test suite avoids needing a real database for most of its tests: the same override mechanism, against the same kind of repository interface.
+- **Doc 03** gave you routers (split by *topic*: accounts, transfers) and `Depends`. Doc 06 splits one topic by *job* (HTTP, rules, storage, the data's shape), and uses doc 03's `Depends` as the wiring between those jobs.
+- **Doc 04** gave you `models.py` and `get_db`. Both are still here: in the accounts code, `models.py` is now read only by `sqlalchemy_repo.py`, and `get_db` is the first link of the chain.
+- **Doc 05's** Alembic is untouched: it still reads `Base` from `models.py`.
+- **Section 4 (in part 2)** uses this wiring for its real purpose: one `dependency_overrides` line replaces the repository, and the router, the service and the domain don't change at all.
 
 ---
 
-*Continued in part 2, `06 fastapi layered architecture and repository pattern_2.md`: the follow-up questions (the new folders, what each layer is, the two `Account` classes, how the router connects to the service, the repository and the domain, and `Depends` vs layers), plus the interview and practice questions for all of doc 06.*
+*Continued in part 2, `06 fastapi layered architecture and repository pattern_2.md`: section 2 (the repository interface and its two implementations) onward, plus the interview and practice questions for all of doc 06.*
