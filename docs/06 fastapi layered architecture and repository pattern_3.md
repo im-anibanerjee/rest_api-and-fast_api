@@ -1,12 +1,12 @@
 # 06 — Layered Architecture & the Repository Pattern, part 3 of 3: the repository interface, wiring it together, and swapping it (FastAPI)
 
-This is part 3 of doc 06. **Part 1**, `06 fastapi layered architecture and repository pattern_1.md`, covers why the code is split into layers (section 1) and the first follow-up question on it: where the new folders came from, what each layer is, the two `Account` classes, how the router is connected to the service, the repository and the domain, and `Depends` vs layers. **Part 2**, `06 fastapi layered architecture and repository pattern_2.md`, has the second follow-up question on section 1: why a repository and a domain are needed, and a whole application run end to end. This part picks up at section 2 — the section numbers carry on from part 1 — and ends with the interview and practice questions for the whole of doc 06.
+This is part 3 of doc 06. **Part 1**, `06 fastapi layered architecture and repository pattern_1.md`, explains the ideas first: what each layer is, where the folders came from, how the router connects, and why a service, a repository and a domain (sections 1–8). **Part 2**, `06 fastapi layered architecture and repository pattern_2.md`, has the whole application run end to end (section 9) and the "why split into layers" deep dive (section 10). This part picks up at section 11 and ends with the interview and practice questions for the whole of doc 06.
 
 Everything below is the real doc 04/05 Accounts API, restructured into these layers, run for real against the same PostgreSQL database.
 
 ---
 
-## 2. The repository interface, and two real implementations of it
+## 11. The repository interface, and two real implementations of it
 
 ### Simple version
 
@@ -115,7 +115,7 @@ This directly extends doc 04's `Account` ORM model and doc 05's Alembic-managed 
 
 ---
 
-## 3. Wiring it together: the one line that decides the backing store
+## 12. Wiring it together: the one line that decides the backing store
 
 ### Simple version
 
@@ -127,7 +127,7 @@ It's a chain of hand-offs: FastAPI resolves `get_db` first (open a session), han
 
 ### Real-world use case
 
-Having this as its own small function, instead of constructing `SqlAlchemyAccountRepository(db)` inline inside every route, is what makes section 4's swap possible at all — there has to be a single named dependency to override.
+Having this as its own small function, instead of constructing `SqlAlchemyAccountRepository(db)` inline inside every route, is what makes section 13's swap possible at all — there has to be a single named dependency to override.
 
 ### Technical deep dive — proven for real
 
@@ -143,7 +143,7 @@ def get_account_repository(db: AsyncSession = Depends(get_db)) -> AccountReposit
     FastAPI resolves get_db first, hands the session here, and we wrap it in
     the SQLAlchemy-backed repository. This is the ONE place in the whole app
     that decides which concrete repository backs the interface - swap this
-    one line (or override it, see section 4) and every route downstream is
+    one line (or override it, see section 13) and every route downstream is
     talking to a different backing store without knowing it."""
     return SqlAlchemyAccountRepository(db)
 
@@ -233,7 +233,7 @@ PATCH 200 {'id': 1, 'holder': 'Layered Larry', 'balance': 750.0}
 
 Identical behavior to doc 04/05's direct-SQLAlchemy version — which is the point: this refactor changed *where* the logic lives, not what the API does.
 
-**Scope note:** `routers/transfers.py` was deliberately left talking to SQLAlchemy directly in this app, rather than also being pushed through a repository. Not every route earns this treatment — `transfers` is a single simple two-row update with no independent business rule of its own yet, and forcing every last endpoint through a repository "because the pattern exists" is how you end up with ceremony instead of value. Layer the parts of an app that actually benefit from it (here, `accounts`, because section 4 needs a swappable backing store); leave the rest alone until it actually grows a reason to change.
+**Scope note:** `routers/transfers.py` was deliberately left talking to SQLAlchemy directly in this app, rather than also being pushed through a repository. Not every route earns this treatment — `transfers` is a single simple two-row update with no independent business rule of its own yet, and forcing every last endpoint through a repository "because the pattern exists" is how you end up with ceremony instead of value. Layer the parts of an app that actually benefit from it (here, `accounts`, because section 13 needs a swappable backing store); leave the rest alone until it actually grows a reason to change.
 
 ### Connecting back
 
@@ -241,7 +241,7 @@ This is the dependency-injection mechanism from doc 03 section 7 (`app.dependenc
 
 ---
 
-## 4. The actual proof: swapping the repository with `app.dependency_overrides`
+## 13. The actual proof: swapping the repository with `app.dependency_overrides`
 
 ### Simple version
 
@@ -327,7 +327,7 @@ with TestClient(app) as client:
 200 {'id': 1, 'holder': 'Layered Larry', 'balance': 750.0}
 ```
 
-The Postgres-backed account from section 3 is exactly as it was left — the in-memory detour never touched it, because it's a completely separate repository instance behind the same interface.
+The Postgres-backed account from section 12 is exactly as it was left — the in-memory detour never touched it, because it's a completely separate repository instance behind the same interface.
 
 ### Connecting back
 
@@ -353,7 +353,7 @@ This is the concrete version of the sentence from doc 03 section 7 about `verify
 1. **Add a `TransferService` behind a `TransferRepository` interface**, following the exact same four-layer shape as `AccountService`/`AccountRepository`, and rewire `routers/transfers.py` to use it instead of calling SQLAlchemy directly. Verify the transfer route still works identically against the real Postgres database.
 2. **Add a business rule that can only live in the service layer.** Make `AccountService.update_balance` reject a balance that would put the account below some minimum (say, an overdraft limit of your choosing) by raising a `ValueError`, and update the route to turn that into an HTTP 400. Prove it rejects the bad update and still allows a valid one, against the real database.
 3. **Write your own second repository.** Implement a `JsonFileAccountRepository` that persists accounts to a local JSON file instead of a dict or a database, implementing the exact same `AccountRepository` interface. Swap it in with `dependency_overrides` the same way this doc swapped in the in-memory one, and prove the same routes work against it.
-4. **Reproduce the "fresh instance" bug yourself, on purpose, in a new spot.** Add a second in-memory-backed dependency somewhere in the app (your choice), override it with a lambda that builds a fresh instance each time, and show — with real captured output — the same kind of data loss this doc's section 4 found. Then fix it the same way.
+4. **Reproduce the "fresh instance" bug yourself, on purpose, in a new spot.** Add a second in-memory-backed dependency somewhere in the app (your choice), override it with a lambda that builds a fresh instance each time, and show — with real captured output — the same kind of data loss this doc's section 13 found. Then fix it the same way.
 5. **Make `get_account_service` itself overridable instead of `get_account_repository`.** Override `get_account_service` directly with a lambda returning `AccountService(InMemoryAccountRepository())`, and explain in writing why this produces the exact same result as overriding `get_account_repository` — and under what circumstances overriding the *service* instead of the *repository* would actually be the more useful choice (hint: think about what you'd do if the service's business logic itself needed to be faked, not just its data).
 
 ### How to run the practice code and test
@@ -377,9 +377,9 @@ app.dependency_overrides.clear()  # always clear it when you're done
 
 ## How the output in this doc was actually captured
 
-Every CRUD call shown — both the Postgres-backed run in section 3 and both in-memory runs in section 4 (the buggy first attempt and the fixed second attempt) — was actually executed with `TestClient` against the real running app, with the real PostgreSQL database from docs 04/05 behind it. The bug in section 4 wasn't written to illustrate a point; it's exactly what happened the first time this doc's demo was run, caught by the mismatch between `CREATE`'s response and the immediately following `GET`'s 404, and then root-caused and fixed before being written up. The final `GET /accounts/1` call showing the Postgres account untouched after the in-memory detour was also run for real, confirming the two repositories never shared any state.
+Every CRUD call shown — both the Postgres-backed run in section 12 and both in-memory runs in section 13 (the buggy first attempt and the fixed second attempt) — was actually executed with `TestClient` against the real running app, with the real PostgreSQL database from docs 04/05 behind it. The bug in section 13 wasn't written to illustrate a point; it's exactly what happened the first time this doc's demo was run, caught by the mismatch between `CREATE`'s response and the immediately following `GET`'s 404, and then root-caused and fixed before being written up. The final `GET /accounts/1` call showing the Postgres account untouched after the in-memory detour was also run for real, confirming the two repositories never shared any state.
 
-The follow-up demos in part 1, after section 1 (`two_accounts.py`, `broken_repo.py`, `wiring_chain.py`, `trace_one_request.py`, `depends_vs_service.py`) were also run for real against the doc 06 code, and the list of who imports which `Account` came from a real `grep` of that code. So were the whole-application demos in part 2 (the `curl` run against a real uvicorn server, `trace_withdraw.py`, `test_withdraw_rules.py`, `no_contract.py`, `with_contract.py`, `leaky_row.py` and `no_layers.py`).
+The demos in sections 2–5 (`two_accounts.py`, `broken_repo.py`, `wiring_chain.py`, `trace_one_request.py`, `depends_vs_service.py`) were also run for real against the doc 06 code, and the list of who imports which `Account` came from a real `grep` of that code. So were the demos in sections 6–9 (the `curl` run against a real uvicorn server, `trace_withdraw.py`, `test_withdraw_rules.py`, `no_contract.py`, `with_contract.py`, `leaky_row.py` and `no_layers.py`).
 
 ---
 
