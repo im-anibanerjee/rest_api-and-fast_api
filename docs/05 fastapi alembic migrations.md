@@ -6,6 +6,213 @@ Everything below was run for real, against a real PostgreSQL database, using Ale
 
 ---
 
+## Before anything else: where Alembic fits next to FastAPI and SQLAlchemy
+
+A common misunderstanding to clear up first: `create_all` (doc 04) does **not** create a fresh database every time. It only creates tables that are missing, and it never changes a table that already exists (doc 04's second-start log shows the first part, and section 1 below proves the second). That second part is exactly why Alembic is needed.
+
+Everything below was run for real on a copy of this Accounts app, against a real PostgreSQL database. It was a separate, fresh run from the one in sections 3–4, so its revision IDs (`d345b25d84fc`, `bcffdaf47eb1`) are different from theirs — Alembic makes new random IDs on every run.
+
+### Simple version
+
+This project has two separate programs that both touch the same database:
+
+1. **The app** (FastAPI + SQLAlchemy). It runs all the time and reads and writes *rows*, like "add Ravi's account" or "list all accounts".
+2. **Alembic**. It's a command you type in the terminal only when the *shape* of a table changes, like "add an `account_type` column".
+
+Alembic is **not part of FastAPI**, and **not part of SQLAlchemy** either. It's its own separate package (`pip install alembic`), built on top of SQLAlchemy. FastAPI doesn't know Alembic exists. Not a single line of `app/main.py` or any other app file mentions Alembic.
+
+You also don't write SQL by hand for Alembic. You change your model class in `models.py`, run one command, and Alembic writes a small Python file describing the change. A second command runs that file against the database, and Alembic turns it into the real SQL.
+
+![Two separate programs and one database: the app (FastAPI + SQLAlchemy, in app/main.py, app/models.py and app/dependencies.py) runs all the time, never mentions Alembic, and reads and writes rows with INSERT / SELECT / UPDATE; Alembic (a separate package, in alembic.ini, alembic/env.py and alembic/versions/) runs only when you type an alembic command, holds upgrade()/downgrade() migrations, reads the app's models and database URL through env.py, and changes table shapes with CREATE TABLE / ALTER TABLE; both connect to the same PostgreSQL database, which holds the accounts table plus Alembic's alembic_version table recording which migration is applied](../diagrams/doc05_where_alembic_fits.png)
+
+### Real-life example
+
+Think of a shop and a building contractor.
+
+- **The shop staff (the app)** serve customers all day: they put things on shelves and take them off. They never knock down walls.
+- **The contractor (Alembic)** comes in only when the building needs to change, for example "add a new room". The contractor keeps a logbook of every change ever made. That logbook is the `alembic/versions/` folder, plus a small table inside the database that says "the building is up to change number X". Each change has instructions both to *build it* (`upgrade`) and to *undo it* (`downgrade`).
+- **`create_all` (doc 04)** is like a contractor with one rule: "if there's no building, build one". Once the building exists, they do nothing, even if the blueprint now has a new room on it.
+
+### Real-world use case
+
+At work (FastAPI + PostgreSQL + SQLAlchemy + Alembic), the database already has real customer rows in it. You can't throw the table away and recreate it just to add one column. Alembic adds the column to the live table and keeps every existing row. The migration files are committed to git with your code, so every teammate and every server can bring its database to exactly the same shape by running `alembic upgrade head`.
+
+### Technical deep dive — this app, step by step, proven for real
+
+**1. Three separate packages.** Here is what each package lists as its requirements (`pip show`):
+
+```
+fastapi     Requires: annotated-doc, anyio, opentelemetry-api, pydantic, starlette, typing-extensions, typing-inspection
+SQLAlchemy  Requires: typing-extensions
+alembic     Requires: Mako, SQLAlchemy, typing-extensions
+```
+
+- FastAPI doesn't need SQLAlchemy or Alembic.
+- SQLAlchemy doesn't need Alembic.
+- Alembic needs SQLAlchemy, because it uses SQLAlchemy to talk to the database and to read your models.
+
+**2. Where the Alembic code lives.** This is the same app as doc 04: `models.py` with `Account`, `dependencies.py` with `DATABASE_URL`, and `main.py` with the routes. Running `alembic init -t async alembic` once adds these next to `app/`:
+
+```
+alembic.ini                 <- alembic's settings file
+alembic/
+    env.py                  <- tells alembic where your models and database are
+    script.py.mako          <- template alembic uses to write new migration files
+    versions/               <- empty for now; every migration file goes here
+app/
+    main.py, models.py, dependencies.py   <- the app, unchanged
+```
+
+You edit `env.py` once, with the same two lines section 2 explains in detail:
+
+```python
+from app.models import Base
+from app.dependencies import DATABASE_URL
+
+target_metadata = Base.metadata
+config.set_main_option("sqlalchemy.url", DATABASE_URL)
+```
+
+That's the only place where Alembic and your app meet: Alembic *reads* your models and your database address. Nothing goes the other way.
+
+**3. First migration: Alembic writes the code for you.** `alembic revision --autogenerate -m "create accounts table"` was run. Alembic compared `Base.metadata` (the models) with the real database, found no `accounts` table, and wrote this file into `alembic/versions/`:
+
+```python
+revision: str = 'd345b25d84fc'
+down_revision: Union[str, Sequence[str], None] = None
+
+def upgrade() -> None:
+    op.create_table('accounts',
+    sa.Column('id', sa.Integer(), nullable=False),
+    sa.Column('holder', sa.String(length=50), nullable=False),
+    sa.Column('balance', sa.Float(), nullable=False),
+    sa.PrimaryKeyConstraint('id')
+    )
+
+def downgrade() -> None:
+    op.drop_table('accounts')
+```
+
+This is what "Alembic code" looks like: Python functions using `op.something(...)` (`op` comes from `from alembic import op`). Nothing has touched the database yet. At this point only Alembic's own bookkeeping table `alembic_version` exists there; there's no `accounts` table.
+
+**4. How the SQL gets written: you can see it before it runs.** Adding `--sql` prints the SQL instead of running it. Here's `alembic upgrade head --sql`:
+
+```
+CREATE TABLE alembic_version (
+    version_num VARCHAR(32) NOT NULL,
+    CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num)
+);
+
+-- Running upgrade  -> d345b25d84fc
+
+CREATE TABLE accounts (
+    id SERIAL NOT NULL,
+    holder VARCHAR(50) NOT NULL,
+    balance FLOAT NOT NULL,
+    PRIMARY KEY (id)
+);
+
+INSERT INTO alembic_version (version_num) VALUES ('d345b25d84fc') RETURNING alembic_version.version_num;
+```
+
+So `op.create_table(...)` became a real `CREATE TABLE`. Alembic writes the SQL for whichever database you're using; that's why it says `SERIAL` here for PostgreSQL. It also creates its logbook table and records the migration's ID in it.
+
+**5. Running it.** Then `alembic upgrade head` was run for real:
+
+```
+Running upgrade  -> d345b25d84fc, create accounts table
+```
+
+`\d accounts` in `psql` now shows `id`, `holder` and `balance`, and `alembic_version` holds `d345b25d84fc`.
+
+**6. The app just uses the table.** The app doesn't run anything Alembic-related; it reads and writes rows:
+
+```
+POST {'id': 1, 'holder': 'Ravi Kumar', 'balance': 5000.0}
+GET  [{'id': 1, 'holder': 'Ravi Kumar', 'balance': 5000.0}]
+```
+
+**7. Changing the shape, with a real row already in the table.** One line was added to `models.py`:
+
+```python
+account_type: Mapped[str] = mapped_column(String(20), server_default="savings")
+```
+
+Then `alembic revision --autogenerate -m "add account_type to accounts"` was run. Alembic found only the difference (`Detected added column 'accounts.account_type'`) and wrote:
+
+```python
+revision: str = 'bcffdaf47eb1'
+down_revision: Union[str, Sequence[str], None] = 'd345b25d84fc'
+
+def upgrade() -> None:
+    op.add_column('accounts', sa.Column('account_type', sa.String(length=20), server_default='savings', nullable=False))
+
+def downgrade() -> None:
+    op.drop_column('accounts', 'account_type')
+```
+
+The SQL for just this step (`alembic upgrade d345b25d84fc:head --sql`) is:
+
+```
+ALTER TABLE accounts ADD COLUMN account_type VARCHAR(20) DEFAULT 'savings' NOT NULL;
+
+UPDATE alembic_version SET version_num='bcffdaf47eb1' WHERE alembic_version.version_num = 'd345b25d84fc';
+```
+
+So **this is the `ALTER` command.** Nobody typed it; Alembic generated it from `op.add_column(...)`. After `alembic upgrade head`, the existing row is still there and has the new column:
+
+```
+ id |   holder   | balance | account_type
+----+------------+---------+--------------
+  1 | Ravi Kumar |    5000 | savings
+```
+
+The undo direction is also generated. The SQL behind `downgrade()` is `ALTER TABLE accounts DROP COLUMN account_type;`. `alembic history` prints the chain:
+
+```
+d345b25d84fc -> bcffdaf47eb1 (head), add account_type to accounts
+<base> -> d345b25d84fc, create accounts table
+```
+
+**8. When you do want to write SQL yourself.** Some changes can't be worked out from the models, such as fixing up existing data. For those you make an empty migration with `alembic revision -m "..."` (no `--autogenerate`) and write the SQL inside `op.execute(...)`. One was tried, and its SQL printed without applying it:
+
+```python
+def upgrade() -> None:
+    op.execute("UPDATE accounts SET holder = UPPER(holder)")
+```
+
+```
+UPDATE accounts SET holder = UPPER(holder);
+```
+
+**9. Who does what, and when.**
+
+| | The app (FastAPI + SQLAlchemy) | Alembic |
+|---|---|---|
+| Lives in | `app/` | `alembic.ini`, `alembic/env.py`, `alembic/versions/` |
+| Runs | all the time (`uvicorn`) | only when you type `alembic ...` in a terminal |
+| Its job | read and write rows (`INSERT`, `SELECT`, `UPDATE`) | change table shapes (`CREATE TABLE`, `ALTER TABLE`, `DROP COLUMN`) |
+| You write | routes, models | nothing at first: autogenerate writes `upgrade()`/`downgrade()`, and you read them and fix them if needed |
+
+That's also why section 6 below removes `create_all` from `main.py`'s `lifespan`: once Alembic owns the table shapes, the app shouldn't also be creating tables.
+
+### Connecting back
+
+`upgrade` and `downgrade` are two different things that share a name:
+
+- **Functions** you see inside each migration file (`def upgrade()`, `def downgrade()`).
+- **Commands** you type (`alembic upgrade head`, `alembic downgrade -1`), which call those functions in the right order by following the `down_revision` chain.
+
+The day-to-day workflow is three steps:
+
+1. Change `models.py`.
+2. Run `alembic revision --autogenerate -m "..."` and read the file it wrote.
+3. Run `alembic upgrade head`.
+
+The FastAPI code never changes because of Alembic. It just finds the table already in the right shape.
+
+---
+
 ## 1. The problem `create_all` doesn't solve
 
 ### Simple version
