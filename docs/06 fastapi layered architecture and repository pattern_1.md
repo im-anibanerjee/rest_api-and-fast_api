@@ -1,8 +1,10 @@
-# 06 — Layered Architecture & the Repository Pattern (FastAPI)
+# 06 — Layered Architecture & the Repository Pattern, part 1 of 2: the four layers, two repositories, and swapping them (FastAPI)
 
 This is doc 6, and it's a different kind of doc than 03–05. Those were each about one FastAPI *feature* (routers, async SQLAlchemy, Alembic). This one is about *how you organize the code around those features* once an app has more than a couple of routes — specifically, the pattern where routes don't talk to the database directly, but go through a **service** layer (business rules) which in turn goes through a **repository** (an interface, not a specific database) to actually read and write data. This is the same shape as the layered pattern used on the real NPR Intelligence Suite work codebase — API → Services → Domain → Repositories — so this doc builds a small, honest version of it instead of just describing it in the abstract.
 
 Everything below is the real doc 04/05 Accounts API, restructured into these layers, run for real against the same PostgreSQL database — plus a real attempt (including a real bug that showed up and had to be fixed) at proving the whole point of the pattern: that the actual database can be swapped out for a fake one without touching a single route.
+
+This is part 1 of doc 06. It covers why the code is split into layers (section 1), the repository interface and its two implementations (section 2), wiring it all together (section 3), and swapping the repository (section 4). **Part 2**, `06 fastapi layered architecture and repository pattern_2.md`, has the follow-up questions — where the new folders came from, what a service, a repository interface and the domain are, why there are two `Account` classes, how the router is connected to all of it, and why the rule isn't just a `Depends` — plus the interview and practice questions for the whole of doc 06.
 
 ---
 
@@ -143,6 +145,8 @@ Notice the business rule — `balance` can't go negative — lives in exactly on
 ### Connecting back
 
 Doc 03 introduced `APIRouter` to split routes by *topic*. This doc splits each topic by *responsibility* — HTTP in the router, rules in the service, storage behind the repository. The two are independent: you can (and this app does) have multiple routers, each one wired to its own service/repository stack.
+
+Confused about where `domain/`, `repositories/` and `services/` suddenly came from, why `Account` is in `domain/account.py` when it was in `models.py`, what `base.py` is, or why the rule isn't just a `Depends`? The follow-up question that answers all of these, step by step, is in part 2.
 
 ---
 
@@ -475,50 +479,4 @@ This is the concrete version of the sentence from doc 03 section 7 about `verify
 
 ---
 
-## Interview questions
-
-1. What's the actual difference between a service and a repository in this pattern — why aren't they the same layer?
-2. Why does `AccountRepository` inherit from `ABC`, and what would happen if you tried to instantiate `AccountRepository()` directly?
-3. Where exactly does the conversion from a SQLAlchemy ORM row to a plain domain object happen, and why does it matter that it happens in exactly one place?
-4. Why does `AccountService.create_account` check `balance < 0` even though `AccountIn` (the Pydantic model) already enforces `ge=0` at the HTTP boundary?
-5. What does `ConfigDict(from_attributes=True)` actually require of the object passed into a response model — does it have to be a SQLAlchemy row specifically?
-6. Explain, in your own words, why `lambda: InMemoryAccountRepository()` produced a different result than `lambda: shared_repo` when both were used as a `dependency_overrides` value.
-7. Why doesn't the real `SqlAlchemyAccountRepository` have the same "fresh instance per request" problem the first in-memory attempt did?
-8. What's the actual mechanism that makes `app.dependency_overrides[get_account_repository] = ...` affect `get_account_service` and `get_account_or_404`, when neither of those was overridden directly?
-9. Why was `routers/transfers.py` deliberately left out of this refactor — what would justify giving it its own repository later?
-10. If `AccountService` needed to call a second repository (say, a `TransactionLogRepository`) in addition to `AccountRepository`, where would that second dependency be wired in, and would anything about the router need to change?
-
-## Practice questions
-
-1. **Add a `TransferService` behind a `TransferRepository` interface**, following the exact same four-layer shape as `AccountService`/`AccountRepository`, and rewire `routers/transfers.py` to use it instead of calling SQLAlchemy directly. Verify the transfer route still works identically against the real Postgres database.
-2. **Add a business rule that can only live in the service layer.** Make `AccountService.update_balance` reject a balance that would put the account below some minimum (say, an overdraft limit of your choosing) by raising a `ValueError`, and update the route to turn that into an HTTP 400. Prove it rejects the bad update and still allows a valid one, against the real database.
-3. **Write your own second repository.** Implement a `JsonFileAccountRepository` that persists accounts to a local JSON file instead of a dict or a database, implementing the exact same `AccountRepository` interface. Swap it in with `dependency_overrides` the same way this doc swapped in the in-memory one, and prove the same routes work against it.
-4. **Reproduce the "fresh instance" bug yourself, on purpose, in a new spot.** Add a second in-memory-backed dependency somewhere in the app (your choice), override it with a lambda that builds a fresh instance each time, and show — with real captured output — the same kind of data loss this doc's section 4 found. Then fix it the same way.
-5. **Make `get_account_service` itself overridable instead of `get_account_repository`.** Override `get_account_service` directly with a lambda returning `AccountService(InMemoryAccountRepository())`, and explain in writing why this produces the exact same result as overriding `get_account_repository` — and under what circumstances overriding the *service* instead of the *repository* would actually be the more useful choice (hint: think about what you'd do if the service's business logic itself needed to be faked, not just its data).
-
-### How to run the practice code and test
-
-Same two app-running options as every doc before this one (`TestClient`, or a real `uvicorn` server — see doc 04's "How to run" section for both). The `dependency_overrides` swap only makes sense with `TestClient` (or any in-process test), since it's a Python-level override of the running `app` object:
-
-```python
-from fastapi.testclient import TestClient
-from app.main import app
-from app.dependencies import get_account_repository
-from app.repositories.in_memory import InMemoryAccountRepository
-
-shared_repo = InMemoryAccountRepository()
-app.dependency_overrides[get_account_repository] = lambda: shared_repo
-
-with TestClient(app) as client:
-    ...  # exercise routes here, against the fake repository
-
-app.dependency_overrides.clear()  # always clear it when you're done
-```
-
-## How the output in this doc was actually captured
-
-Every CRUD call shown — both the Postgres-backed run in section 3 and both in-memory runs in section 4 (the buggy first attempt and the fixed second attempt) — was actually executed with `TestClient` against the real running app, with the real PostgreSQL database from docs 04/05 behind it. The bug in section 4 wasn't written to illustrate a point; it's exactly what happened the first time this doc's demo was run, caught by the mismatch between `CREATE`'s response and the immediately following `GET`'s 404, and then root-caused and fixed before being written up. The final `GET /accounts/1` call showing the Postgres account untouched after the in-memory detour was also run for real, confirming the two repositories never shared any state.
-
----
-
-*Share feedback on this one whenever you get to it — per your instruction, I'm continuing straight on to doc 07 (OAuth2 & JWT authentication) without waiting.*
+*Continued in part 2, `06 fastapi layered architecture and repository pattern_2.md`: the follow-up questions (the new folders, what each layer is, the two `Account` classes, how the router connects to the service, the repository and the domain, and `Depends` vs layers), plus the interview and practice questions for all of doc 06.*
