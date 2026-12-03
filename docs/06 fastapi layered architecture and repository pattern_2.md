@@ -105,7 +105,7 @@ What each part does:
 
 The same files, sorted by layer:
 
-![Doc 06's new folders sorted by layer: ROUTER is app/routers/accounts.py (HTTP in, JSON out), which calls SERVICE app/services/account_service.py (the business rules), which calls REPOSITORY app/repositories/base.py (the interface), sqlalchemy_repo.py and in_memory.py (storing and fetching); only sqlalchemy_repo.py uses the DATABASE MODEL app/models.py (the Account table from doc 04). On the right, DOMAIN app/domain/account.py, the plain Account @dataclass with no FastAPI, SQLAlchemy or Pydantic inside, is what every layer passes around. Kept from doc 04/05: app/main.py, app/routers/transfers.py, alembic/; app/dependencies.py gets 2 new functions; new in doc 06: the domain/, repositories/ and services/ folders, each with an empty __init__.py](../diagrams/doc06_folders_and_layers.png)
+![Doc 06's new folders sorted by layer](../diagrams/doc06_folders_and_layers.png)
 
 **2. What each layer is, in code.** The full files are in sections 1–3 (in part 1). Here is the one piece of each that shows its job.
 
@@ -343,7 +343,7 @@ What each part does:
 
 So there are two steps on every request. Step A: FastAPI builds the chain. Step B: the route runs and each layer calls the one below it:
 
-![How routers/accounts.py is connected: in STEP A, before the route runs, FastAPI resolves the Depends chain in app/dependencies.py — 1. get_db() yields an AsyncSession, 2. get_account_repository(db) returns SqlAlchemyAccountRepository(db) from app/repositories/sqlalchemy_repo.py, 3. get_account_service(repo) returns AccountService(repo) from app/services/account_service.py, 4. the route in app/routers/accounts.py receives the service through Depends(get_account_service). In STEP B, the route runs and each layer calls only the one below it: ROUTER create_account() awaits service.create_account(...), SERVICE create_account() checks if balance < 0, REPOSITORY add() builds an AccountModel and commits, and the row is saved in the PostgreSQL accounts table whose shape comes from app/models.py; only the repository touches models.py. On the right, the DOMAIN Account is handed back up through every layer; app/domain/account.py is the plain Account @dataclass that _to_domain() builds in the repository and the route turns into JSON; app/main.py still just does app.include_router(accounts.router), the line from doc 03](../diagrams/doc06_how_router_connects.png)
+![How routers/accounts.py is connected to the service, the repository and the domain](../diagrams/doc06_how_router_connects.png)
 
 Step A, proven for real. This script adds one print inside the repository's and the service's `__init__`, then sends one request to the real app against PostgreSQL:
 
