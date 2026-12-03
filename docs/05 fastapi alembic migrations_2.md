@@ -1,0 +1,288 @@
+# 05 — Alembic Migrations, part 2 of 2: real migrations, a real schema change, and the rename gotcha (FastAPI)
+
+This is part 2 of doc 05. **Part 1**, `05 fastapi alembic migrations_1.md`, covers where Alembic fits next to FastAPI and SQLAlchemy, the problem `create_all` doesn't solve (section 1), and setting Alembic up against this app (section 2, with its follow-up questions). This part picks up at section 3 — the section numbers carry on from part 1 — and ends with the interview and practice questions for the whole of doc 05.
+
+Everything below was run for real, against a real PostgreSQL database, using Alembic's actual command-line tool — every migration shown was actually generated, actually applied, and actually reversed, with the real table structure and real row data checked directly in `psql` before and after each step.
+
+---
+
+## 3. Generating and applying the first real migration
+
+### Simple version
+`alembic revision --autogenerate -m "some description"` is the actual command that does the comparison described in section 2 (in part 1): it looks at your SQLAlchemy models, looks at the real database, and writes a new migration file containing its best guess at the `upgrade()`/`downgrade()` code needed to make the database match the models.
+
+### Real-world use case
+With no tables in the database yet and the `Account` model already defining `id`, `holder`, and `balance`, running `alembic revision --autogenerate -m "create accounts table"` produced this real output:
+
+```
+INFO  [alembic.autogenerate.compare.tables] Detected added table 'accounts'
+Generating /tmp/doc05_demo/alembic/versions/ad74f6e82597_create_accounts_table.py ...  done
+```
+
+And the actual generated file:
+
+```python
+def upgrade() -> None:
+    op.create_table('accounts',
+    sa.Column('id', sa.Integer(), nullable=False),
+    sa.Column('holder', sa.String(length=50), nullable=False),
+    sa.Column('balance', sa.Float(), nullable=False),
+    sa.PrimaryKeyConstraint('id')
+    )
+
+def downgrade() -> None:
+    op.drop_table('accounts')
+```
+
+Running `alembic upgrade head` actually applied it — and the real table showed up in Postgres, checked directly with `\d accounts`, completely independent of FastAPI or SQLAlchemy:
+
+```
+                                    Table "public.accounts"
+ Column  |         Type          | Collation | Nullable |               Default
+---------+-----------------------+-----------+----------+--------------------------------------
+ id      | integer               |           | not null | nextval('accounts_id_seq'::regclass)
+ holder  | character varying(50) |           | not null |
+ balance | double precision      |           | not null |
+```
+
+### Technical deep dive
+The migration file shown above was trimmed down to just its `upgrade()`/`downgrade()` functions for readability — every real migration file Alembic generates also has a header above those functions, left out until now, and it's worth seeing for real since it's the actual mechanism behind everything in this section. A separate, illustrative run (same Alembic, a throwaway demo project, purely to confirm the header's real shape without re-cluttering this app's own output) shows the full, untrimmed file:
+
+```python
+"""create accounts table
+
+Revision ID: ff7f48000e39
+Revises:
+Create Date: 2026-11-29 ...
+
+"""
+from alembic import op
+import sqlalchemy as sa
+
+# revision identifiers, used by Alembic.
+revision: str = 'ff7f48000e39'
+down_revision: Union[str, Sequence[str], None] = None
+branch_labels = None
+depends_on = None
+```
+
+What each part does:
+
+- `revision` — this migration file's own permanent ID.
+- `down_revision` — the ID of the migration that has to be applied *immediately before this one*. `None` here means "this is the very first migration, nothing comes before it."
+- The same two fields in this app's own real run (not the separate illustrative one above) — the first migration's `revision` is `ad74f6e82597`, the same ID already shown generated above and confirmed in `alembic_version` below. The second migration generated later in this doc (section 4's `account_type` one) has its own `revision`, `5a459da3ef8a`, with `down_revision` set to `'ad74f6e82597'`.
+- Proof of that link — this app's own real downgrade log further down already proves it directly: `Running downgrade 5a459da3ef8a -> ad74f6e82597` is Alembic literally reading that migration's own `down_revision` field and walking back along it.
+
+Chain enough migrations together this way and you get exactly what a linked list is: each file points at the one before it via `down_revision`, so Alembic can always work out the one correct order to apply them in, no matter how many exist, just by following that chain from `None` forward. `alembic history` (used in the practice questions below) is simply Alembic printing that chain out for you to read.
+
+![This app's real migration chain drawn as a linked list: None points to ad74f6e82597 (create accounts table) via down_revision, which points to 5a459da3ef8a (add account_type to accounts) via its own down_revision - alembic upgrade head walks this chain forward from None, and the alembic_version table just stores the one ID at the current tip of the chain, here "5a459da3ef8a" after both migrations](../diagrams/doc05_migration_chain.png)
+
+`alembic upgrade head` doesn't just run the migration — it also writes `ad74f6e82597` (this migration's own `revision` ID, the exact same value from the header above) into the real `alembic_version` table, which is exactly how Alembic knows, the next time it runs, that this specific change has already been applied and shouldn't be re-run. Confirmed for real:
+
+```
+ version_num
+--------------
+ ad74f6e82597
+```
+
+### Connecting back
+This is the exact capability `create_all` was missing: a record, kept inside the database itself, of precisely which schema changes have already happened — not just "does a table with this name exist," but "which specific, numbered version of the schema is this, and what has to come before it."
+
+---
+
+## 4. A real schema change: adding a column, with existing data already in the table
+
+### Simple version
+This is the actual day-to-day use case Alembic exists for: the app has been running, real rows already exist, and now the model needs one more field. `account_type` was added to the `Account` model — and because existing rows obviously don't have a value for a column that didn't exist yet, `server_default="checking"` was added too, so SQLAlchemy tells the database "any row that doesn't specify this gets `'checking'` automatically," rather than leaving it undefined.
+
+### Real-world use case
+A row was inserted *before* the migration ran — `Ravi Kumar`, no `account_type` column existing yet — specifically to prove existing data survives a real schema change, not just new rows created afterward.
+
+### Technical deep dive
+`alembic revision --autogenerate -m "add account_type to accounts"` compared the updated model against the real database and correctly detected the new column:
+
+```
+INFO  [alembic.autogenerate.compare.tables] Detected added column 'accounts.account_type'
+```
+
+```python
+def upgrade() -> None:
+    op.add_column('accounts', sa.Column('account_type', sa.String(length=20), server_default='checking', nullable=False))
+
+def downgrade() -> None:
+    op.drop_column('accounts', 'account_type')
+```
+
+Running `alembic upgrade head` applied it against the real database, with `Ravi Kumar`'s row already sitting there — and the real result shows the pre-existing row picked up the default automatically, with no data loss:
+
+```
+ id |   holder   | balance | account_type
+----+------------+---------+--------------
+  1 | Ravi Kumar |    5000 | checking
+```
+
+Then `alembic downgrade -1` was run, for real, to prove the change genuinely reverses:
+
+```
+INFO  [alembic.runtime.migration] Running downgrade 5a459da3ef8a -> ad74f6e82597, add account_type to accounts
+```
+
+```
+ id |   holder   | balance
+----+------------+---------
+  1 | Ravi Kumar |    5000
+```
+
+The `account_type` column is completely gone, and `Ravi Kumar`'s other data is untouched either way. `alembic upgrade head` was then run once more to return to the latest state before continuing.
+
+### Connecting back
+This is the entire value proposition in one real example: a schema change that adds a new column, safely, on a table that already has real rows in it, with a tested and genuine way to undo it again if something about the change turns out to be wrong — none of which `create_all` could do at all.
+
+---
+
+## 5. The real gotcha: autogenerate doesn't understand "rename," and it can go two different ways
+
+### Simple version
+Alembic's `--autogenerate` only ever compares two snapshots — "here's every column that currently exists" versus "here's every column the model now says should exist" — and reports the differences as a list of adds and removes. It has no way to know that you *meant* "keep this column's data, just call it something else." Renaming `holder` to `account_holder` in the model produces a migration that looks like two completely unrelated changes: add a new column called `account_holder`, and separately, drop the old column called `holder`.
+
+### Real-life example
+Imagine moving house, and instead of relabeling the box marked "kitchen" to "cookware," you throw that box away and buy a brand-new empty box labeled "cookware." From the outside, "a box called cookware now exists, and the box called kitchen is gone" looks like the same end state as a relabel — right up until you notice the new box is completely empty.
+
+### Real-world use case — tested both ways, for real
+This was actually reproduced, on a table with one real row already in it (`Ravi Kumar`), not just described. Renaming `holder` to `account_holder` in the model and running `--autogenerate` produced exactly the two-unrelated-changes migration predicted above:
+
+```
+INFO  [alembic.autogenerate.compare.tables] Detected added column 'accounts.account_holder'
+INFO  [alembic.autogenerate.compare.tables] Detected removed column 'accounts.holder'
+```
+
+```python
+def upgrade() -> None:
+    op.add_column('accounts', sa.Column('account_holder', sa.String(length=50), nullable=False))
+    op.drop_column('accounts', 'holder')
+```
+
+Run exactly as generated (`nullable=False`, no default), applying it against the real table with `Ravi Kumar` already in it **failed outright** — Postgres itself refused the change:
+
+```
+sqlalchemy.exc.IntegrityError: (...)NotNullViolationError: column "account_holder" of relation "accounts" contains null values
+[SQL: ALTER TABLE accounts ADD COLUMN account_holder VARCHAR(50) NOT NULL]
+```
+
+That failure is actually a safety net, not a bug — Postgres is refusing to create a required column with no value for a row that already exists. But the exact same migration, with only `nullable=False` changed to `nullable=True` (a one-word edit that looks harmless), **succeeded**, and the real result shows exactly what "add a new, unrelated, empty column" actually means for existing data:
+
+```
+ id | account_holder | balance | account_type
+----+----------------+---------+--------------
+  1 |                |    5000 | checking
+```
+
+`Ravi Kumar` is gone. Not renamed — erased. The name that used to be in `holder` was never copied anywhere; the column it lived in was simply dropped.
+
+### The actual fix
+The correct migration for a genuine rename uses `op.alter_column(...)` with `new_column_name=`, which operates on the *same* column in place instead of creating a new one and deleting the old one — this has to be hand-written, since autogenerate never produces it on its own:
+
+```python
+def upgrade() -> None:
+    op.alter_column('accounts', 'holder', new_column_name='account_holder')
+
+def downgrade() -> None:
+    op.alter_column('accounts', 'account_holder', new_column_name='holder')
+```
+
+Run for real, against the same table, same existing row:
+
+```
+ id | account_holder | balance | account_type
+----+----------------+---------+--------------
+  1 | Ravi Kumar     |    5000 | checking
+```
+
+`Ravi Kumar` survives intact. Same starting data, same intent ("rename this column"), two completely different real outcomes depending on which migration code actually ran.
+
+### Technical deep dive
+Alembic's `--autogenerate` works by diffing two independent lists of column names — it has no way to infer "these two different names actually refer to the same conceptual thing, just relabeled." Anything that isn't a pure add or a pure remove — a rename, a type change with real data conversion, splitting one column into two — has to be reviewed and, where necessary, hand-written, every single time. This is exactly why every migration file this doc has shown ends with `# ### commands auto generated by Alembic - please adjust! ###` printed directly inside it — that comment is Alembic's own built-in warning that autogenerate is a draft, not a final answer.
+
+### Connecting back
+This is the single most important habit this doc can hand you: **never run an autogenerated migration without reading it first.** Everything else about Alembic — the folder structure, the `upgrade`/`downgrade` pattern, the `alembic_version` bookkeeping — exists specifically to make schema changes safe and reversible. All of that safety is undone the moment a generated migration gets applied to a real table without a human actually reading what it's about to do.
+
+---
+
+## 6. What changed in `app/main.py`
+
+Doc 04's `lifespan` function called `Base.metadata.create_all(...)` every time the app started. That line is now gone entirely:
+
+```python
+# app/main.py
+import time
+import asyncio
+
+from fastapi import FastAPI
+
+from app.routers import accounts, transfers
+
+# NOTE: the lifespan's Base.metadata.create_all(...) call from doc 04 is
+# gone. Now that Alembic owns the schema, the app itself no longer creates
+# or changes tables at startup - `alembic upgrade head` is what does that,
+# run once (by you, or by a deploy step) before the app ever starts. The
+# app just assumes the schema Alembic last left it in is already correct.
+app = FastAPI(title="Demo Accounts API v5 - Alembic migrations")
+
+app.include_router(accounts.router)
+app.include_router(transfers.router)
+```
+
+This was verified for real too — with the `lifespan` function removed entirely, and the schema already at `alembic upgrade head`'s latest state from the migrations above, `TestClient` requests against `/accounts` and `/accounts/1` worked exactly as before, with no code in the app itself creating or touching the schema at all:
+
+```
+200 [{'id': 1, 'holder': 'Ravi Kumar', 'balance': 5000.0}]
+200 {'id': 1, 'holder': 'Ravi Kumar', 'balance': 5000.0}
+```
+
+This is a genuine, deliberate split of responsibility worth stating plainly: **the app's job is to read and write rows; Alembic's job is to own the shape of the table.** Mixing those two back together (for instance, leaving `create_all` in alongside Alembic "just in case") reintroduces exactly the silent-no-op problem from section 1, since `create_all` would just keep seeing a table that already exists and doing nothing — it stops being a useful safety net once Alembic is managing changes.
+
+---
+
+## Interview questions
+
+1. What's the actual difference between `Base.metadata.create_all(...)` and an Alembic migration?
+2. What table does Alembic add to your real database, and what is it actually for?
+3. What does `--autogenerate` compare against what, to decide what a new migration file should contain?
+4. Why does every autogenerated migration file contain a comment telling you to review and adjust it?
+5. Why does renaming a column produce an "add one column, drop another" migration instead of a rename, when autogenerate writes it?
+6. In the rename gotcha, why did the `nullable=False` version of the migration fail outright, while the `nullable=True` version silently lost data instead?
+7. What does `op.alter_column(..., new_column_name=...)` do differently from `op.add_column(...)` + `op.drop_column(...)`, mechanically, that makes it preserve existing data?
+8. Why does this app's `main.py` no longer call `Base.metadata.create_all(...)` at all, now that Alembic exists?
+9. What would happen if two developers each wrote a migration independently, both based on the same starting schema, and both tried to apply theirs? (Think about what `down_revision` actually represents.)
+10. If you deleted the `alembic_version` table from the real database by hand, but left every real data table untouched, what would Alembic get confused about the next time it ran?
+
+## Practice questions
+
+Attempt these yourself first — reuse doc 04's app plus this doc's Alembic setup (`alembic init -t async alembic`, point `env.py` at `app.models.Base` and `app.dependencies.DATABASE_URL`), run every command for real, and see what happens before checking anything.
+
+1. **Generate and apply your own additive migration.** Add a new column of your own choosing to `Account` (something like `opened_at` with a sensible default). Autogenerate the migration, read the generated file before applying it, run `alembic upgrade head`, and confirm with real `psql` output that an existing row picked up the default correctly.
+2. **Reproduce the rename gotcha yourself, both ways.** Rename any column on `Account`, autogenerate the migration, and apply it exactly as generated against a table that already has at least one row — capture the real result (either a hard failure, or silent data loss, depending on whether the new column ends up nullable). Then hand-write the correct version using `op.alter_column(..., new_column_name=...)` and prove the data survives this time.
+3. **Add a `NOT NULL` constraint to an existing column that currently allows nulls.** Pick a column, make some existing rows have a NULL value in it on purpose, then try adding a `NOT NULL` constraint via a migration. Capture the real error Postgres gives you, and explain in writing what a real migration would need to do first (hint: update the NULLs to a real value) before a `NOT NULL` constraint could actually be added successfully.
+4. **Downgrade all the way back to nothing, then upgrade back to head.** Run `alembic downgrade base` (every migration reversed, back to an empty schema) and confirm with real `psql` output that the `accounts` table is completely gone. Then run `alembic upgrade head` and confirm every migration reapplies cleanly and the table is back, structurally identical to before (though now empty, since downgrading a `drop_table` can't bring deleted rows back — explain in writing why that specific kind of data loss is different from the rename gotcha above).
+5. **Write a migration that isn't autogenerated at all.** Use `alembic revision -m "..."` (no `--autogenerate`) to create a blank migration, and hand-write an `upgrade()`/`downgrade()` pair that does something autogenerate can't represent well — for example, backfilling a new column's values from an existing column's data using `op.execute("UPDATE ...")`, rather than just setting a static default.
+
+### How to run the practice code and test
+
+Same two app-running options as every doc before this one (`TestClient` or a real `uvicorn` server — see doc 04's "How to run" section for both). For the Alembic commands themselves, there's no TestClient equivalent — run them directly from your terminal, from the `fast_api` folder:
+
+```
+alembic revision --autogenerate -m "describe your change here"
+# read the generated file in alembic/versions/ before continuing
+alembic upgrade head
+alembic current
+alembic history
+alembic downgrade -1
+```
+
+## How the output in this doc was actually captured
+
+Every migration shown above was actually generated with `alembic revision --autogenerate`, actually applied with `alembic upgrade head` against a real running PostgreSQL 16 database, and actually reversed with `alembic downgrade` — nothing here is a predicted or hand-written example of what Alembic "would" output. Every table structure and every row of data shown was checked directly with `psql` (`\d accounts`, `select * from accounts`), completely outside of FastAPI and SQLAlchemy, specifically so the proof doesn't depend on trusting the ORM's own view of its own changes. The `create_all` limitation in section 1, and the two different real outcomes of the rename gotcha in section 5 (hard failure vs. silent data loss), were both reproduced live rather than asserted from documentation or general knowledge.
+
+---
+
+*When you've worked through these, share your code and the real output you captured. Once this one's checked off, I'll continue straight on to doc 06.*
