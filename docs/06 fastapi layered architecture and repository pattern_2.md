@@ -104,6 +104,7 @@ The files, in the order a request travels through them.
 *`app/main.py`* — where the app starts:
 
 ```python
+# app/main.py
 from fastapi import FastAPI
 
 from app.routers import accounts
@@ -120,6 +121,7 @@ What each part does:
 *`app/routers/accounts.py`* — HTTP only:
 
 ```python
+# app/routers/accounts.py
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -189,6 +191,7 @@ What each part does:
 *`app/dependencies.py`* — the wiring:
 
 ```python
+# app/dependencies.py
 from collections.abc import AsyncGenerator
 
 from fastapi import Depends, Query
@@ -235,6 +238,7 @@ What each part does:
 *`app/services/account_service.py`* — the rules:
 
 ```python
+# app/services/account_service.py
 from app.domain.account import Account
 from app.repositories.base import AccountRepository
 
@@ -284,6 +288,7 @@ What each part does:
 *`app/repositories/base.py`* — the contract:
 
 ```python
+# app/repositories/base.py
 from abc import ABC, abstractmethod
 
 from app.domain.account import Account
@@ -317,6 +322,7 @@ What each part does:
 *`app/repositories/sqlalchemy_repo.py`* — the contract kept with PostgreSQL:
 
 ```python
+# app/repositories/sqlalchemy_repo.py
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -375,6 +381,7 @@ What each part does:
 *`app/repositories/in_memory.py`* — the same contract kept with a dict:
 
 ```python
+# app/repositories/in_memory.py
 from app.domain.account import Account
 from app.repositories.base import AccountRepository
 
@@ -417,6 +424,7 @@ What each part does:
 *`app/domain/account.py`* — the parcel:
 
 ```python
+# app/domain/account.py
 from dataclasses import dataclass
 
 
@@ -441,6 +449,7 @@ What each part does:
 *`app/models.py`* — the database table (unchanged from doc 04):
 
 ```python
+# app/models.py
 from sqlalchemy import Float, String
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -464,6 +473,7 @@ What each part does:
 **4. Running it for real, end to end.** Starting from an empty `accounts` table, the app was started with `uvicorn app.main:app --port 8006`, and these `curl` commands were sent to it (`run_curls.sh`):
 
 ```bash
+# run_curls.sh
 echo '--- 1. create an account'
 curl -s -X POST localhost:8006/accounts -H 'Content-Type: application/json' -d '{"holder": "Ravi Kumar", "balance": 5000}'; echo
 echo '--- 2. withdraw 1500'
@@ -537,6 +547,7 @@ Both rules worked (`400` twice), the missing account gave `404`, and only the va
 This script wraps the real service and repository methods with prints (no app file is changed), then sends one withdraw of 500 to the real app against PostgreSQL, right after the `curl` run above:
 
 ```python
+# trace_withdraw.py
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -615,13 +626,14 @@ Real output:
 What it shows:
 
 - The router (1, 10) only talks HTTP. The service (2, 6, 9) only checks rules and calls the repository. The repository (3–5, 7–8) is the only one talking to PostgreSQL.
-- Steps 4 and 8: the repository got a `app.models.Account` row and made an `app.domain.account.Account`. Above the repository, only the domain `Account` ever appears.
+- Steps 4 and 8: the repository got an `app.models.Account` row and made an `app.domain.account.Account`. Above the repository, only the domain `Account` ever appears.
 
 **6. Why a repository, and why the abstract class — proven.**
 
 *(a) The rules can be tested with no database.* The same `AccountService`, handed the in-memory repository:
 
 ```python
+# test_withdraw_rules.py
 import asyncio
 import time
 
@@ -672,6 +684,7 @@ Every rule checked, with no PostgreSQL, no uvicorn, no HTTP — in under a milli
 *(b) Without the abstract class, a missing method is found late — by a user.* A repository that does *not* inherit from `AccountRepository`, and forgets `update_balance`:
 
 ```python
+# no_contract.py
 from fastapi.testclient import TestClient
 
 from app.dependencies import get_account_repository
@@ -732,6 +745,7 @@ Real output:
 It was created without complaint, and "create" even worked. The bug only appeared when someone tried to withdraw. The same forgetful repository, but signing the contract:
 
 ```python
+# with_contract.py
 from app.domain.account import Account
 from app.repositories.base import AccountRepository
 
@@ -778,6 +792,7 @@ Same bug, caught at step 1 instead of by a user at the counter. That is the use 
 **7. Why a domain — proven.** Here a "service" wants to show a preview: "what would the balance be after a 200 fee?" — without saving it. Then some other, unrelated save happens in the same session. Done once with the SQLAlchemy row, once with the domain `Account`, both against the real PostgreSQL database:
 
 ```python
+# leaky_row.py
 import asyncio
 
 from sqlalchemy import text
