@@ -98,7 +98,7 @@ What each part does:
 - `connect(...)` — `await websocket.accept()` completes the connection (see "Connecting back" below), then `self._watchers.setdefault(account_id, []).append(websocket)` adds it to that account's list, creating an empty list first if this is the account's first watcher.
 - `disconnect(...)` — removes that one connection from its account's list, and deletes the account's entry entirely once nobody is left watching it.
 - `broadcast_balance_update(...)` — goes through every connection watching that account and sends each one `{"account_id": ..., "balance": ...}` as JSON, with `send_json`.
-- `manager = ConnectionManager()` — a single module-level `manager` instance, imported both by the WebSocket route (section 3) and by `transfers.py` (section 4). It's the same "one shared instance" idea doc 06 section 4 had to learn the hard way with `InMemoryAccountRepository`, except this time built correctly from the start, because that lesson was already learned.
+- `manager = ConnectionManager()` — a single module-level `manager` instance, imported both by the WebSocket route (section 3) and by `transfers.py` (section 4). It's the same "one shared instance" idea doc 06 section 14 had to learn the hard way with `InMemoryAccountRepository`, except this time built correctly from the start, because that lesson was already learned.
 
 ### Connecting back
 
