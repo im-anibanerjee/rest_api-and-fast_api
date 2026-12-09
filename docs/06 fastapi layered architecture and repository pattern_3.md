@@ -1,6 +1,6 @@
-# 06 — Layered Architecture & the Repository Pattern, part 3 of 4: the whole application end to end, and why split into layers (FastAPI)
+# 06 — Layered Architecture & the Repository Pattern, part 3 of 5: the whole application, end to end (FastAPI)
 
-This is part 3 of doc 06. **Part 1**, `06 fastapi layered architecture and repository pattern_1.md`, and **part 2**, `06 fastapi layered architecture and repository pattern_2.md`, explain the ideas first: what each layer is, where the folders came from, how the router connects, and why a service, a repository and a domain (sections 1–8). This part puts them together as one whole application, run end to end (section 9), then the original "why split into layers" deep dive (section 10). **Part 4**, `06 fastapi layered architecture and repository pattern_4.md`, has sections 11–13 and the interview and practice questions.
+This is part 3 of doc 06, which has five parts. **Part 1**, `06 fastapi layered architecture and repository pattern_1.md`: what doc 06 is doing, the four layers, the new folders, how the router connects, and why a service (sections 1–5). **Part 2**, `06 fastapi layered architecture and repository pattern_2.md`: why a repository, why a domain, and whether you need them at all (sections 6–8). **Part 3**, `06 fastapi layered architecture and repository pattern_3.md`: the whole application, file by file, run end to end (section 9). **Part 4**, `06 fastapi layered architecture and repository pattern_4.md`: three routes followed line by line — easy, intermediate and advanced (section 10). **Part 5**, `06 fastapi layered architecture and repository pattern_5.md`: why split into layers, the repository interface, the wiring, swapping the repository (sections 11–14), and the interview and practice questions.
 
 Everything below was run for real, with FastAPI `0.165.0`, SQLAlchemy `2.1.9` and uvicorn `0.54.0`, against a real PostgreSQL database. Every printed line and every response shown is the genuine output.
 
@@ -391,7 +391,7 @@ class Account:
 
 What each part does:
 
-- `from dataclasses import dataclass` — Python's built-in helper that writes `__init__`, `__repr__` and `__eq__` for you (section 10).
+- `from dataclasses import dataclass` — Python's built-in helper that writes `__init__`, `__repr__` and `__eq__` for you (section 11, in part 5).
 - `id`, `holder`, `balance` — the facts. No imports from FastAPI, SQLAlchemy or Pydantic, so every layer can use it without depending on any of them.
 
 *`app/models.py`* — the database table (unchanged from doc 04):
@@ -584,142 +584,4 @@ What it shows:
 
 ---
 
-## 10. Why split into layers at all
-
-### Simple version
-
-Right now, in doc 05's `routers/accounts.py`, a route function does three things at once: it validates input (sort of — Pydantic mostly handles that), it decides what's *allowed* to happen, and it talks directly to SQLAlchemy to make it happen. That's fine for four routes. It stops being fine once "what's allowed to happen" gets complicated — for example, "an account's balance can never go negative" — because that rule ends up copy-pasted into every route that touches balance, instead of living in exactly one place.
-
-### Real-life example
-
-Think of a bank teller window. The teller (the route) takes your request. The teller doesn't personally walk into the vault and move cash around — there's a back-office process (the service) that checks the rules ("is this transfer actually allowed?"), and *that* process doesn't care whether your account record lives on paper, in a mainframe, or in a cloud database (the repository) — it just knows how to ask for an account and get one back.
-
-### Real-world use case
-
-This is exactly the shape used at work on the NPR Intelligence Suite: routers stay thin and only handle HTTP concerns, services hold the actual business logic, and repositories are the only code that knows what database (or API, or file, or cache) is really underneath. The practical payoff isn't philosophical — it's that tests for business logic don't need a real database at all, and swapping a data source (say, moving a table to a different service, or adding a cache in front of it) touches one file instead of every route that happens to use that data.
-
-### Technical deep dive — proven for real
-
-The four-layer diagram is at the start of this doc, in section 1 (in part 1). Here is the code of each layer, one file at a time.
-
-```python
-# app/domain/account.py
-from dataclasses import dataclass
-
-
-@dataclass
-class Account:
-    """The domain entity. Plain Python, no SQLAlchemy, no Pydantic - this
-    is what an 'account' IS, independent of how it's stored or how it
-    travels over HTTP."""
-
-    id: int
-    holder: str
-    balance: float
-```
-
-Before anything about layers: what `@dataclass` itself is actually buying you here. Without it, this class's three type-hinted lines (`id: int`, `holder: str`, `balance: float`) are just annotations sitting there doing nothing — there's no `__init__` yet, so `Account(id=1, holder="Ravi", balance=500.0)` would fail outright. Verified directly:
-
-```
->>> class Account:
-...     id: int
-...     holder: str
-...     balance: float
->>> Account(id=1, holder="Ravi", balance=500.0)
-TypeError: Account() takes no arguments
-```
-
-What `@dataclass` writes for you, from those same three type-hinted lines:
-
-- `__init__(self, id, holder, balance)` — a real constructor that assigns each argument to `self`.
-- `__repr__` — a readable text form, so printing an instance shows `Account(id=1, holder='Ravi', balance=500.0)` instead of a bare memory address.
-- `__eq__` — compares two instances field-by-field instead of by identity.
-
-Verified for real:
-
-```
->>> a = Account(id=1, holder="Ravi", balance=500.0)
->>> a
-Account(id=1, holder='Ravi', balance=500.0)
->>> a == Account(id=1, holder="Ravi", balance=500.0)
-True
-```
-
-That's the entire reason `Account` can be built this way, in three lines, with no hand-written `__init__` anywhere in this file — `@dataclass` is doing exactly the mechanical work a regular class would need written out by hand.
-
-```python
-# app/repositories/base.py
-from abc import ABC, abstractmethod
-
-from app.domain.account import Account
-
-
-class AccountRepository(ABC):
-    """The interface. Every concrete repository below promises to
-    implement these four methods - the service layer (and the routes)
-    will only ever talk to THIS, never to a specific database."""
-
-    @abstractmethod
-    async def get(self, account_id: int) -> Account | None: ...
-
-    @abstractmethod
-    async def list(self, skip: int, limit: int) -> list[Account]: ...
-
-    @abstractmethod
-    async def add(self, holder: str, balance: float) -> Account: ...
-
-    @abstractmethod
-    async def update_balance(self, account_id: int, new_balance: float) -> Account | None: ...
-```
-
-Two small syntax things worth naming before moving on, since neither has come up before in this series:
-
-- The bare `...` after each method's signature (`-> Account | None: ...`) — Python's literal `Ellipsis` object, commonly used exactly like this as a placeholder body meaning "no real implementation here". It's valid, parseable Python, just like `pass` would be, but reads as "intentionally left blank, on purpose" rather than "an empty no-op."
-- `@abstractmethod` together with inheriting from `ABC` — `@abstractmethod` only has a real effect in combination with inheriting from `ABC` (as `AccountRepository` does). Together, they make Python itself refuse to create an instance of `AccountRepository()` directly, and refuse to create an instance of *any* subclass that doesn't override every single `@abstractmethod`, with a real `TypeError` at the moment you try. Verified directly:
-
-```
->>> AccountRepository()
-TypeError: Can't instantiate abstract class AccountRepository without an implementation for abstract methods 'add', 'get', 'list', 'update_balance'
-```
-
-That error is the actual enforcement mechanism behind "every concrete repository promises to implement these four methods" — it isn't a convention anyone has to remember to follow, Python refuses to let an incomplete one exist at all.
-
-```python
-# app/services/account_service.py
-from app.domain.account import Account
-from app.repositories.base import AccountRepository
-
-
-class AccountService:
-    """Business logic lives here, not in the router and not in the
-    repository. The service only ever talks to the AccountRepository
-    interface - it has no idea whether that's the in-memory one or the
-    real database one underneath."""
-
-    def __init__(self, repo: AccountRepository):
-        self._repo = repo
-
-    async def get_account(self, account_id: int) -> Account | None:
-        return await self._repo.get(account_id)
-
-    async def list_accounts(self, skip: int, limit: int) -> list[Account]:
-        return await self._repo.list(skip, limit)
-
-    async def create_account(self, holder: str, balance: float) -> Account:
-        if balance < 0:
-            raise ValueError("balance cannot be negative")
-        return await self._repo.add(holder, balance)
-
-    async def update_balance(self, account_id: int, new_balance: float) -> Account | None:
-        return await self._repo.update_balance(account_id, new_balance)
-```
-
-Notice the business rule — `balance` can't go negative — lives in exactly one place: `AccountService.create_account`. (Doc 04's `AccountIn` Pydantic model already enforces `balance: float = Field(ge=0)` at the HTTP boundary too; this is a second, independent check at the business-logic boundary, which matters because `AccountService` could one day be called from somewhere that isn't a FastAPI route at all — a background job, a script, another service — and the rule still holds.)
-
-### Connecting back
-
-Doc 03 introduced `APIRouter` to split routes by *topic*. This doc splits each topic by *responsibility* — HTTP in the router, rules in the service, storage behind the repository. The two are independent: you can (and this app does) have multiple routers, each one wired to its own service/repository stack.
-
----
-
-*Continued in part 4, `06 fastapi layered architecture and repository pattern_4.md`: section 11 (the repository interface and its two implementations) onward, plus the interview and practice questions for all of doc 06.*
+*Continued in part 4, `06 fastapi layered architecture and repository pattern_4.md`: three routes followed line by line — easy, intermediate and advanced (section 10).*

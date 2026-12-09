@@ -1,6 +1,6 @@
-# 06 — Layered Architecture & the Repository Pattern, part 2 of 4: why a repository, why a domain, and do you need them at all (FastAPI)
+# 06 — Layered Architecture & the Repository Pattern, part 2 of 5: why a repository, why a domain, and do you need them at all (FastAPI)
 
-This is part 2 of doc 06. **Part 1**, `06 fastapi layered architecture and repository pattern_1.md`, covers what doc 06 is doing, the four layers, the new folders, how the router connects, and why a service (sections 1–5). This part continues with why a repository (section 6), why a domain (section 7), and whether you need them at all (section 8). **Part 3**, `06 fastapi layered architecture and repository pattern_3.md`, has the whole application run end to end (section 9) and the "why split into layers" deep dive (section 10). **Part 4**, `06 fastapi layered architecture and repository pattern_4.md`, has sections 11–13 and the interview and practice questions.
+This is part 2 of doc 06, which has five parts. **Part 1**, `06 fastapi layered architecture and repository pattern_1.md`: what doc 06 is doing, the four layers, the new folders, how the router connects, and why a service (sections 1–5). **Part 2**, `06 fastapi layered architecture and repository pattern_2.md`: why a repository, why a domain, and whether you need them at all (sections 6–8). **Part 3**, `06 fastapi layered architecture and repository pattern_3.md`: the whole application, file by file, run end to end (section 9). **Part 4**, `06 fastapi layered architecture and repository pattern_4.md`: three routes followed line by line — easy, intermediate and advanced (section 10). **Part 5**, `06 fastapi layered architecture and repository pattern_5.md`: why split into layers, the repository interface, the wiring, swapping the repository (sections 11–14), and the interview and practice questions.
 
 Everything below was run for real, with FastAPI `0.165.0`, SQLAlchemy `2.1.9` and uvicorn `0.54.0`, against a real PostgreSQL database. Every printed line and every response shown is the genuine output.
 
@@ -134,7 +134,7 @@ except AttributeError as exc:
 What each part does:
 
 - `class ForgetfulRepository:` — no `(AccountRepository)`, so nobody checks it.
-- `app.dependency_overrides[get_account_repository] = lambda: repo` — plugs it into the real app (section 13, in part 4).
+- `app.dependency_overrides[get_account_repository] = lambda: repo` — plugs it into the real app (section 14, in part 5).
 - `TestClient(app, raise_server_exceptions=False)` — lets us see the response a real user would get, instead of the test crashing.
 - `repo.update_balance` in the `try` — shows the hidden error behind the `500`.
 
@@ -463,7 +463,7 @@ What each part does:
 - **Skip the repository** when the app is small, all tests can run against a real (test) database, and there's only one data source. Most of doc 10's tests do exactly that: they run against a real PostgreSQL test database (`fastapi_demo_test`).
 - **Skip the domain** when you're happy passing SQLAlchemy objects around and you're careful about what gets committed. Many FastAPI apps do this, and `response_model` with `from_attributes=True` reads ORM objects just as well.
 - **Keep the service** almost as soon as the same rule is needed in two places. It's the cheapest layer and the one that pays off first.
-- **The cost of layers:** more files, more names to follow, and one more hop on every request. That's why doc 06 itself left `routers/transfers.py` without them (section 12's scope note, in part 4).
+- **The cost of layers:** more files, more names to follow, and one more hop on every request. That's why doc 06 itself left `routers/transfers.py` without them (section 13's scope note, in part 5).
 
 ### Connecting back
 
@@ -474,4 +474,4 @@ What each part does:
 
 ---
 
-*Continued in part 3, `06 fastapi layered architecture and repository pattern_3.md`: the whole application, file by file, run end to end (section 9), and the original "why split into layers" deep dive (section 10). Sections 11–13 and the interview and practice questions are in part 4.*
+*Continued in part 3, `06 fastapi layered architecture and repository pattern_3.md`: the whole application, file by file, run end to end (section 9).*
