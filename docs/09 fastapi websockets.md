@@ -284,7 +284,7 @@ No error, no traceback, for either transfer — including the one sent after `ws
 
 ### Connecting back
 
-This is the same "prove it against a real socket, not just `TestClient`" lesson doc 08 section 4 learned the hard way with background-task timing — applied here proactively instead of after a confusing result, precisely because that lesson had already been learned.
+This is the same "prove it against a real socket, not just `TestClient`" lesson doc 08 section 9 learned the hard way with background-task timing — applied here proactively instead of after a confusing result, precisely because that lesson had already been learned.
 
 ---
 
