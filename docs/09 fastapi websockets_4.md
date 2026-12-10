@@ -1,12 +1,12 @@
-# 09 — WebSockets (FastAPI)
+# 09 — WebSockets, part 4 of 4: the original deep dive, and the interview and practice questions (FastAPI)
 
-This is doc 9. Every route built so far is request/response: the client asks, the server answers, the connection is done. A WebSocket is different — the client opens one long-lived connection, and the server can push messages down it at any time, with no new request needed. This doc builds exactly one real feature with it: a client can connect and "watch" one account's balance live, and the instant a transfer actually changes that balance, every connected watcher gets pushed the new number — no polling, no refreshing.
+This is part 4 of doc 09, which has four parts. This part covers the doc's original sections, now numbered 11–15, and the interview and practice questions for the whole of doc 09. The section numbers carry on from the earlier parts. **Part 1**, `09 fastapi websockets_1.md`: what doc 09 adds and the folder after it (section 1), polling vs being told (section 2), what travels on the wire — TCP, HTTP, the handshake and frames (section 3), and the route's loop (section 4). **Part 2**, `09 fastapi websockets_2.md`: watchers and the manager (section 5), why there is one shared manager (section 6), and who calls the WebSocket route (section 7). **Part 3**, `09 fastapi websockets_3.md`: reading the test (section 8), `WebSocketDisconnect` vs `ExpiredSignatureError` (section 9), and commit-then-broadcast (section 10).
 
-Everything below was run for real: first a basic proof with `TestClient`'s websocket support, then — because background tasks in doc 08 showed `TestClient` can hide real timing behavior — a second, independent proof using a genuinely running `uvicorn` server, two real separate WebSocket connections, and an ordinary HTTP client triggering the transfer that pushes to both of them.
+Everything below was run for real, with FastAPI `0.165.0`, uvicorn `0.54.0` and the `websockets` library, against a real PostgreSQL database. Every printed line and every response shown is the genuine output.
 
 ---
 
-## 1. Why a WebSocket here, instead of just polling
+## 11. Why a WebSocket here, instead of just polling
 
 ### Simple version
 
@@ -48,7 +48,7 @@ This is an entirely different connection lifecycle from every route in docs 03�
 
 ---
 
-## 2. A connection manager: who's watching which account
+## 12. A connection manager: who's watching which account
 
 ### Simple version
 
@@ -98,15 +98,15 @@ What each part does:
 - `connect(...)` — `await websocket.accept()` completes the connection (see "Connecting back" below), then `self._watchers.setdefault(account_id, []).append(websocket)` adds it to that account's list, creating an empty list first if this is the account's first watcher.
 - `disconnect(...)` — removes that one connection from its account's list, and deletes the account's entry entirely once nobody is left watching it.
 - `broadcast_balance_update(...)` — goes through every connection watching that account and sends each one `{"account_id": ..., "balance": ...}` as JSON, with `send_json`.
-- `manager = ConnectionManager()` — a single module-level `manager` instance, imported both by the WebSocket route (section 3) and by `transfers.py` (section 4). It's the same "one shared instance" idea doc 06 section 14 had to learn the hard way with `InMemoryAccountRepository`, except this time built correctly from the start, because that lesson was already learned.
+- `manager = ConnectionManager()` — a single module-level `manager` instance, imported both by the WebSocket route (section 13) and by `transfers.py` (section 14). It's the same "one shared instance" idea doc 06 section 14 had to learn the hard way with `InMemoryAccountRepository`, except this time built correctly from the start, because that lesson was already learned.
 
 ### Connecting back
 
-`websocket.accept()` is the one line that actually performs the HTTP-to-WebSocket protocol upgrade mentioned in section 1 — nothing is "connected" from the server's point of view until this runs.
+`websocket.accept()` is the one line that actually performs the HTTP-to-WebSocket protocol upgrade mentioned in section 11 — nothing is "connected" from the server's point of view until this runs.
 
 ---
 
-## 3. The WebSocket route itself
+## 13. The WebSocket route itself
 
 ### Simple version
 
@@ -149,9 +149,13 @@ What each part does:
 - `while True: await websocket.receive_text()` — waits for messages forever. This demo ignores whatever arrives; the loop exists so the route notices when the client goes away (the "Simple version" above explains why).
 - `except WebSocketDisconnect:` — raised by `receive_text()` the moment the client disconnects. `manager.disconnect(...)` then removes that connection, so no later broadcast tries to send to a closed connection.
 
-A first, basic proof with `TestClient`'s own WebSocket support (useful for routine tests, though section 5 finds its limits for the deeper proof):
+A first, basic proof with `TestClient`'s own WebSocket support (useful for routine tests, though section 15 finds its limits for the deeper proof):
 
 ```python
+from fastapi.testclient import TestClient
+
+from app.main import app
+
 with TestClient(app) as client:
     with client.websocket_connect("/ws/accounts/3") as ws:
         r = client.post("/transfers", json={"from_account_id": 1, "to_account_id": 3, "amount": 15},
@@ -166,6 +170,8 @@ TRANSFER 200 {'status': 'ok', 'transfer': {'from_account_id': 1, 'to_account_id'
 WS MESSAGE RECEIVED {'account_id': 3, 'balance': 80.0}
 ```
 
+(The two `import` lines bring in `TestClient` and the app it drives; section 8 explains every line of this test.)
+
 The message arrived with no polling — `ws.receive_json()` simply blocked until the server actually sent something, which it did the moment the transfer committed.
 
 ### Connecting back
@@ -174,7 +180,7 @@ The message arrived with no polling — `ws.receive_json()` simply blocked until
 
 ---
 
-## 4. Wiring the push into `transfers.py`
+## 14. Wiring the push into `transfers.py`
 
 ### Simple version
 
@@ -191,7 +197,10 @@ Not every "thing that happens after an action" belongs in a `BackgroundTasks.add
 ### Technical deep dive — proven for real
 
 ```python
-# app/routers/transfers.py
+# app/routers/transfers.py (the whole file, with its imports and line numbers, is in section 1)
+from app.audit import write_audit_log
+from app.ws_manager import manager
+
 from_acc.balance -= transfer.amount
 to_acc.balance += transfer.amount
 await db.commit()
@@ -214,15 +223,15 @@ This is the same `AsyncSession`/commit sequence from doc 04 — the broadcast ha
 
 ---
 
-## 5. The deeper proof: two real, independent connections, over a real socket
+## 15. The deeper proof: two real, independent connections, over a real socket
 
 ### Simple version
 
-`TestClient`'s websocket support (section 3) is genuinely useful, but it's still the same in-process ASGI transport doc 08 found a timing quirk in. To prove this actually works the way a real deployed app would — two unrelated clients, a completely separate HTTP call triggering the push, a disconnect handled cleanly — this was run against a real `uvicorn` server instead.
+`TestClient`'s websocket support (section 13) is genuinely useful, but it's still the same in-process ASGI transport doc 08 found a timing quirk in. To prove this actually works the way a real deployed app would — two unrelated clients, a completely separate HTTP call triggering the push, a disconnect handled cleanly — this was run against a real `uvicorn` server instead.
 
 ### Real-life example
 
-Section 3's proof is like testing an intercom system by having one person both push the button and listen for the buzz. This section is like having two different people in two different rooms, and a third person at the front door pressing the button — a much more honest test of "does this actually reach someone else."
+Section 13's proof is like testing an intercom system by having one person both push the button and listen for the buzz. This section is like having two different people in two different rooms, and a third person at the front door pressing the button — a much more honest test of "does this actually reach someone else."
 
 ### Real-world use case
 
@@ -282,6 +291,17 @@ No error, no traceback, for either transfer — including the one sent after `ws
 
 ![Broadcast fan-out proven over a real socket, two rows: top row, transfer 1 (a plain urllib HTTP client moving 20 from account 1 to account 3, unaware of either socket) triggers manager.broadcast_balance_update, which fans out to both ws1 (watching account 1, receives {'account_id': 1, 'balance': 1700.0}) and ws3 (watching account 3, receives {'account_id': 3, 'balance': 100.0}) since _watchers = {1: [ws1], 3: [ws3]}; bottom row, after ws1 disconnects and manager.disconnect removes it from _watchers[1], transfer 2 (moving 5 from account 3 back to account 1) only reaches ws3 (receives {'account_id': 3, 'balance': 95.0}) - ws1 gets nothing and no error, because account 1 has no watchers left to iterate](../diagrams/doc09_broadcast_fanout.png)
 
+**How to read this diagram:**
+
+- **Two rows, one per transfer, top to bottom in time order.** The thin grey line in the middle separates them.
+- **The bold text at the top of each row is the HTTP request** that caused it — sent by a plain `urllib` client that knows nothing about the WebSockets.
+- **The yellow box on the left of each row** is `manager.broadcast_balance_update(...)`, called by the transfer route after its commit.
+- **The boxes on the right are the two watchers.** Green = connected and pushed a message; the text inside is exactly what it received. Grey = disconnected.
+- **Each green arrow is one `send_json`** from the manager to one watcher.
+- **Top row (transfer 1, account 1 → 3):** both accounts changed, both are being watched, so there are two arrows: `ws1` got account 1's new balance (`1700.0`), `ws3` got account 3's (`100.0`).
+- **Bottom row (transfer 2, account 3 → 1):** the red line says what happened in between — `ws1` closed, and `disconnect` removed it. So when transfer 2 broadcasts, account 1 has nobody in `_watchers` and there is **no arrow** to `ws1` — nothing sent, and no error. `ws3` still gets its new balance (`95.0`).
+- **The italic grey text under each row** is what `_watchers` held at that moment — compare the two to see the effect of `disconnect`.
+
 ### Connecting back
 
 This is the same "prove it against a real socket, not just `TestClient`" lesson doc 08 section 9 learned the hard way with background-task timing — applied here proactively instead of after a confusing result, precisely because that lesson had already been learned.
@@ -296,9 +316,9 @@ This is the same "prove it against a real socket, not just `TestClient`" lesson 
 4. Why is `ConnectionManager` a single shared module-level instance (`manager`) rather than something constructed fresh per connection?
 5. Why does `broadcast_balance_update` get `await`ed directly in `transfers.py`, instead of being scheduled with `background_tasks.add_task(...)` the way the audit log is?
 6. What's the actual limitation of `ConnectionManager`'s in-memory `_watchers` dict if this app were ever run as more than one server process at once?
-7. In the section 5 proof, why did `ws1` and `ws3` each only receive one message, not both transfers' updates?
+7. In the section 15 proof, why did `ws1` and `ws3` each only receive one message, not both transfers' updates?
 8. What real error would you expect if `manager.disconnect` were never called when a client disconnects, and a later broadcast tried to send to that now-closed socket?
-9. Why was `TestClient`'s websocket support good enough for section 3's basic proof but not trusted alone for the deeper proof in section 5?
+9. Why was `TestClient`'s websocket support good enough for section 13's basic proof but not trusted alone for the deeper proof in section 15?
 10. If two different browser tabs both opened a connection to `/ws/accounts/3` at the same time, what would `self._watchers[3]` actually contain, and what would both tabs receive on the next transfer?
 
 ## Practice questions
@@ -311,15 +331,19 @@ This is the same "prove it against a real socket, not just `TestClient`" lesson 
 
 ### How to run the practice code and test
 
-Section 3's basic proof works fine with `TestClient`:
+Section 13's basic proof works fine with `TestClient`:
 
 ```python
+from fastapi.testclient import TestClient
+
+from app.main import app
+
 with TestClient(app) as client:
     with client.websocket_connect("/ws/accounts/3") as ws:
         ...
 ```
 
-Section 5's deeper proof needs a real running server and a real WebSocket client library:
+Section 15's deeper proof needs a real running server and a real WebSocket client library:
 
 ```
 uvicorn app.main:app --host 127.0.0.1 --port 8009
@@ -339,7 +363,7 @@ Then, from a second terminal/script, trigger a real transfer against that same a
 
 ## How the output in this doc was actually captured
 
-Section 3's proof ran with `TestClient`'s real `websocket_connect` support, in-process, against the same PostgreSQL database as every prior doc. Section 5's proof ran against a genuinely started `uvicorn` server on `127.0.0.1:8009`, with two real, separate WebSocket connections opened using the `websockets` library, and the triggering transfer sent by a completely independent `urllib` HTTP client — nothing here shares state or a thread with the WebSocket connections except through the actual running server process. The disconnect-safety check (closing `ws1` and confirming no server-side error on the next broadcast) was verified by reading the real `uvicorn` server log directly, not by assuming the `try`/`except` in `ws_manager.py` was sufficient.
+Section 13's proof ran with `TestClient`'s real `websocket_connect` support, in-process, against the same PostgreSQL database as every prior doc. Section 15's proof ran against a genuinely started `uvicorn` server on `127.0.0.1:8009`, with two real, separate WebSocket connections opened using the `websockets` library, and the triggering transfer sent by a completely independent `urllib` HTTP client — nothing here shares state or a thread with the WebSocket connections except through the actual running server process. The disconnect-safety check (closing `ws1` and confirming no server-side error on the next broadcast) was verified by reading the real `uvicorn` server log directly, not by assuming the `try`/`except` in `ws_manager.py` was sufficient.
 
 ---
 
