@@ -1,12 +1,12 @@
-# 10 — Testing with pytest & pydantic-settings (FastAPI)
+# 10 — Testing with pytest & pydantic-settings, part 5 of 5: the original deep dive, and the interview and practice questions (FastAPI)
 
-This is doc 10, the last doc before the FastAPI topics give way to a full standalone project. It's also different from every doc before it: instead of adding one more feature to the Accounts API, it goes back over everything docs 04–09 actually built and puts a real `pytest` suite underneath it — plus `pydantic-settings`, which replaces every hardcoded value (`DATABASE_URL`, `SECRET_KEY`, the API key) scattered across `dependencies.py` and `security.py` with one typed, environment-driven source of truth.
+This is part 5 of doc 10, which has 5 parts. This part covers the doc's original sections, now numbered 10–15, and the interview and practice questions for the whole of doc 10. The section numbers carry on from the earlier parts. **Part 1**, `10 fastapi testing with pytest and pydantic-settings_1.md`: what doc 10 adds, the folder after doc 10, every new or changed file in full with line numbers, and the whole suite run (section 1). **Part 2**, `10 fastapi testing with pytest and pydantic-settings_2.md`: what a test is and what pytest does (section 2), environment variables, `.env` and `pydantic-settings` from zero (section 3), and why the environment is set before importing (section 4). **Part 3**, `10 fastapi testing with pytest and pydantic-settings_3.md`: fixtures and `conftest.py` from zero (section 5), event loops, the connection pool and `NullPool` (section 6), and cleaning the database with `TRUNCATE` (section 7). **Part 4**, `10 fastapi testing with pytest and pydantic-settings_4.md`: one test followed fixture by fixture and SQL by SQL (section 8), and why `dependency_overrides` must be cleared (section 9).
 
-Building this for real surfaced two genuine bugs in the test setup itself — not in the app, in the *testing* of the app — both caused by the same underlying thing: async SQLAlchemy, `TestClient`, and pytest each have their own opinion about event loops and shared state, and those opinions don't automatically agree with each other. Both are documented below exactly as they happened, including the first, wrong-looking fix that only made the error message change rather than go away.
+Everything below was run for real, with FastAPI `0.165.0`, pytest `9.1.1`, pydantic-settings `2.16.3` and PostgreSQL 16. Every printed line shown is the genuine output.
 
 ---
 
-## 1. Centralizing config: `pydantic-settings`
+## 10. Centralizing config: `pydantic-settings`
 
 ### Simple version
 
@@ -18,7 +18,7 @@ It's the difference between a recipe that says "add exactly 350°F oven heat" ba
 
 ### Real-world use case
 
-This app now needs to run against at least two different databases — the real `fastapi_demo` used in docs 04–09, and (section 2 onward) a completely separate `fastapi_demo_test` used only by the test suite. Hardcoding `DATABASE_URL` as a literal made that impossible without editing source code every time.
+This app now needs to run against at least two different databases — the real `fastapi_demo` used in docs 04–09, and (section 11 onward) a completely separate `fastapi_demo_test` used only by the test suite. Hardcoding `DATABASE_URL` as a literal made that impossible without editing source code every time.
 
 ### Technical deep dive — proven for real
 
@@ -45,7 +45,7 @@ What each part does:
 
 - `class Settings(BaseSettings):` — `BaseSettings` is a Pydantic model that fills its fields from environment variables instead of from a request body. Each field name matches an environment variable of the same name in capitals: `database_url` is read from `DATABASE_URL`, `valid_api_key` from `VALID_API_KEY`, and so on.
 - Each `= ...` value — the default, used only when no environment variable (and no `.env` entry) gives that setting a value.
-- The type on each field (`str`, `int`, `bool`) — environment variables are always text, so Pydantic converts them. Checked for real: `TESTING=true` arrives as the Python value `True`; a value that can't be converted fails loudly (section 2).
+- The type on each field (`str`, `int`, `bool`) — environment variables are always text, so Pydantic converts them. Checked for real: `TESTING=true` arrives as the Python value `True`; a value that can't be converted fails loudly (section 11).
 - `env_file=".env"` — also reads settings from a `.env` file in the folder the app is started from. Checked for real: when both exist, the environment variable wins over the `.env` file.
 - `extra="ignore"` — any line in `.env` that doesn't match a field is simply skipped. Checked for real: without it, an unknown `.env` line like `SOMETHING_UNKNOWN=x` makes `Settings()` fail with `Extra inputs are not permitted`.
 - `settings = Settings()` — builds the one shared settings object, once, when this file is first imported ("Connecting back" below explains why that timing matters).
@@ -67,11 +67,11 @@ The exact same source code, run twice, with the only difference being one enviro
 
 ### Connecting back
 
-`settings.database_url` is read exactly once, when `app.config` is first imported, because `settings = Settings()` runs at module import time, not per-request. That one detail is the reason section 3's test setup has to be careful about *when* it sets an environment variable relative to *when* anything under `app/` first gets imported.
+`settings.database_url` is read exactly once, when `app.config` is first imported, because `settings = Settings()` runs at module import time, not per-request. That one detail is the reason section 12's test setup has to be careful about *when* it sets an environment variable relative to *when* anything under `app/` first gets imported.
 
 ---
 
-## 2. `pydantic-settings` validates, and fails fast on bad input
+## 11. `pydantic-settings` validates, and fails fast on bad input
 
 ### Simple version
 
@@ -105,11 +105,11 @@ This is the same "fail loudly and immediately" philosophy as doc 07's distinct `
 
 ---
 
-## 3. A real pytest suite needs its own database — and its own event-loop rules
+## 12. A real pytest suite needs its own database — and its own event-loop rules
 
 ### Simple version
 
-Tests should never run against the same database as real, hand-tested data (docs 04–09's `fastapi_demo` has real accounts and a real user in it right now). A separate `fastapi_demo_test` database, selected entirely through the `DATABASE_URL` environment variable from section 1, keeps the two completely apart.
+Tests should never run against the same database as real, hand-tested data (docs 04–09's `fastapi_demo` has real accounts and a real user in it right now). A separate `fastapi_demo_test` database, selected entirely through the `DATABASE_URL` environment variable from section 10, keeps the two completely apart.
 
 ### Real-life example
 
@@ -117,7 +117,7 @@ It's a kitchen that uses a separate set of "practice" ingredients for a cooking 
 
 ### Real-world use case
 
-`tests/conftest.py` sets `DATABASE_URL` to the test database *before* importing anything from `app`, which is what actually makes `settings.database_url` (section 1) point somewhere safe during test runs:
+`tests/conftest.py` sets `DATABASE_URL` to the test database *before* importing anything from `app`, which is what actually makes `settings.database_url` (section 10) point somewhere safe during test runs:
 
 ```python
 # tests/conftest.py
@@ -171,12 +171,26 @@ LOG: SESSION FIXTURE: teardown (runs once, after all tests)
 
 ![Fixture scope proven for real: one outer session-scoped box (setup at the top, teardown at the bottom) brackets the whole run, with test_one and test_two each running inside it as their own smaller boxes - each one gets its own fresh autouse-fixture run and its own fresh function-scoped 'function_thing' (setup then teardown, rebuilt every time), while the single shared session_counter dict's value climbs from 0 in test_one to 1 in test_two, proving it was never rebuilt between them](../diagrams/doc10_fixture_scope.png)
 
-Read `session_counter value=` across the two lines: it's `0` then `1` — the *same* dict survived from `test_one` into `test_two`, because a session-scoped fixture only ever builds its value once and every test in the run shares that one instance. `function_thing`, by contrast, prints identically both times because it's rebuilt from scratch, fully torn down and fully recreated, around each individual test. That's the exact same fact sections 3 and 4 above had to debug the hard way — a session-scoped fixture's state (or a shared connection pool, or a leftover database row) quietly survives from one test into the next unless something is deliberately scoped per-function or explicitly cleaned up — just demonstrated here directly, in isolation, instead of through a confusing `InterfaceError`.
+**How to read this diagram:**
+
+- **The big blue box is the session fixture.** Its top line (`SESSION FIXTURE: setup`) happens once, before anything else; its bottom line (`teardown`) happens once, after both tests. Everything inside it shares what it built: `session_counter`.
+- **The two green boxes are the two tests**, left one first. Read each one top to bottom: the autouse fixture runs, the function fixture builds a fresh `function_thing`, the test reads `session_counter['value']`, and the function fixture tears down.
+- **Compare the blue numbers in the two green boxes:** `0`, then `1`. The same dict, from the one session setup, kept its change from test one into test two.
+- **Compare the black lines in the two green boxes:** identical, because the function-scoped fixture is rebuilt from nothing for each test.
+- Section 5 draws the same idea for this app's own four fixtures.
+
+Read `session_counter value=` across the two lines: it's `0` then `1` — the *same* dict survived from `test_one` into `test_two`, because a session-scoped fixture only ever builds its value once and every test in the run shares that one instance. `function_thing`, by contrast, prints identically both times because it's rebuilt from scratch, fully torn down and fully recreated, around each individual test. That's the exact same fact sections 12 and 13 above had to debug the hard way — a session-scoped fixture's state (or a shared connection pool, or a leftover database row) quietly survives from one test into the next unless something is deliberately scoped per-function or explicitly cleaned up — just demonstrated here directly, in isolation, instead of through a confusing `InterfaceError`.
 
 With the mechanism itself established, here's the one fixture used by literally every test in this doc but never actually shown above: `client`. Built and proven for real (a minimal stand-in app, same shape — `TestClient`, an async engine, `NullPool` under `TESTING=true`, a session-scoped schema-creation fixture, an `autouse` per-test cleanup fixture):
 
 ```python
-# tests/conftest.py (continued)
+# tests/conftest.py (continued; the whole file, with its imports and line numbers, is in section 1)
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
 @pytest.fixture
 def client():
     with TestClient(app) as c:
@@ -189,7 +203,9 @@ What each part does:
 - `with TestClient(app) as c:` — not a bare `TestClient(app)`. This is doing real work, not just style: entering that `with` block is what actually runs FastAPI's startup/shutdown lifespan events for each test, the exact mechanism doc 04's own `TestClient` lifespan gotcha was about.
 - `yield c` — hands the client to the test; once the test finishes, the `with` block ends and the shutdown half runs.
 
-Run for real, in both directions, exactly like section 4's own order-independence proof:
+(When the whole suite was put together for this doc's expansion, this fixture needed one more line after the `with` block, `app.dependency_overrides.clear()` — section 9 shows the real failure without it.)
+
+Run for real, in both directions, exactly like section 13's own order-independence proof:
 
 ```
 tests/test_accounts.py::test_create_account PASSED
@@ -231,8 +247,11 @@ RuntimeError: Task <Task ...> got Future <Future ...> attached to a different lo
 The actual fix: use `NullPool` for the async engine specifically when running under test — meaning no connection is ever kept around between uses at all, so there's never a stale connection tied to a dead event loop to begin with:
 
 ```python
-# app/dependencies.py
+# app/dependencies.py (the whole file, with line numbers, is in section 1)
+from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
+
+from app.config import settings
 
 _engine_kwargs = {"poolclass": NullPool} if settings.testing else {}
 engine = create_async_engine(settings.database_url, **_engine_kwargs)
@@ -244,7 +263,7 @@ What each part does:
 - `**_engine_kwargs` — unpacks that dict into keyword arguments, so this line becomes `create_async_engine(settings.database_url, poolclass=NullPool)` under test, and plain `create_async_engine(settings.database_url)` otherwise.
 - `NullPool` — a "pool" that never keeps a connection: each use opens a fresh one and closes it right after.
 
-With `TESTING=true` set (section 3's `conftest.py`), every test gets a fresh, un-pooled connection, scoped correctly to whatever event loop that particular test is running on. Production keeps normal connection pooling (`settings.testing` defaults to `False`) — this trade-off only applies to the test run itself.
+With `TESTING=true` set (section 12's `conftest.py`), every test gets a fresh, un-pooled connection, scoped correctly to whatever event loop that particular test is running on. Production keeps normal connection pooling (`settings.testing` defaults to `False`) — this trade-off only applies to the test run itself.
 
 Real output, after the fix, with the original two tests:
 
@@ -255,11 +274,11 @@ tests/test_accounts.py::test_list_accounts_starts_empty FAILED
 
 ### Connecting back
 
-This is a different kind of lesson than doc 04's `TestClient` lifespan gotcha, but the same genre: a tool behaving in a way that only becomes obvious by actually running it, not by reading about async SQLAlchemy or pytest individually. Notice also that fixing *this* error didn't make the test suite pass — it just stopped erroring and let the *next*, real problem (section 4) show through cleanly.
+This is a different kind of lesson than doc 04's `TestClient` lifespan gotcha, but the same genre: a tool behaving in a way that only becomes obvious by actually running it, not by reading about async SQLAlchemy or pytest individually. Notice also that fixing *this* error didn't make the test suite pass — it just stopped erroring and let the *next*, real problem (section 13) show through cleanly.
 
 ---
 
-## 4. A second real gotcha: tests leaking state into each other
+## 13. A second real gotcha: tests leaking state into each other
 
 ### Simple version
 
@@ -284,7 +303,15 @@ The account created by `test_create_account` was still sitting in the test datab
 The fix: an `autouse` fixture that truncates every table before every single test, run automatically with no test needing to ask for it:
 
 ```python
-# tests/conftest.py
+# tests/conftest.py (the whole file, with its imports and line numbers, is in section 1)
+import asyncio
+
+import pytest
+from sqlalchemy import text
+
+from app.dependencies import engine
+
+
 @pytest.fixture(autouse=True)
 def _clean_db():
     async def _truncate():
@@ -324,6 +351,8 @@ TRUNCATE TABLE
 
 This app's own `_clean_db` already truncates `accounts` and `users` together in one statement, so in practice neither table is ever truncated *without* the other already being included — `CASCADE` here is a deliberate safety net, not something currently doing load-bearing work: the moment a third table is added with a foreign key into either `accounts` or `users` and isn't also added to that same `TRUNCATE` list, `CASCADE` is what keeps `_clean_db` from suddenly erroring out instead of silently leaving stale rows behind.
 
+(Checked again while expanding this doc: in this app's own `models.py`, `accounts` has no `user_id` column and no foreign key into `users` — the `cannot truncate` error above came from a separate practice database, `truncate_demo`, whose `accounts` table does have one. Section 7 shows both, for real.)
+
 Real output, same two tests, now genuinely independent of each other:
 
 ```
@@ -345,7 +374,7 @@ This is exactly the same genre of bug as doc 05's Alembic "rename gotcha" and do
 
 ---
 
-## 5. Testing the real, protected, stateful flows
+## 14. Testing the real, protected, stateful flows
 
 ### Simple version
 
@@ -356,7 +385,10 @@ With isolation in place, the rest of the suite covers real behavior across docs 
 A shared fixture for anything needing a logged-in user:
 
 ```python
-# tests/conftest.py
+# tests/conftest.py (the whole file, with its imports and line numbers, is in section 1)
+import pytest
+
+
 @pytest.fixture
 def auth_headers(client):
     client.post("/register", json={"username": "fixtureuser", "password": "fixturepassword1"})
@@ -378,6 +410,8 @@ def test_transfer_rejects_insufficient_funds(client, auth_headers):
     assert client.get(f"/accounts/{from_id}").json()["balance"] == 10
 ```
 
+`_create_account` is a small helper at the top of the same file (the whole file is in section 1); section 8 follows this test line by line, with every SQL statement.
+
 This is doc 08's `InsufficientFundsError` fix (and the overdraft bug it fixed), now protected by an automated test instead of only a one-off manual proof — if anyone's future change ever reintroduces that bug, this test fails immediately instead of waiting for someone to try overdrawing an account by hand again.
 
 ### Connecting back
@@ -386,7 +420,7 @@ This is doc 08's `InsufficientFundsError` fix (and the overdraft bug it fixed), 
 
 ---
 
-## 6. Testing the account routes with no real database at all
+## 15. Testing the account routes with no real database at all
 
 ### Simple version
 
@@ -422,7 +456,7 @@ Worth being honest about what this buys, having actually measured it: it is **no
 
 ### Connecting back
 
-This is the concrete payoff doc 06 section 4 set out to prove with `app.dependency_overrides` — here it's not a one-off manual script anymore, it's a permanent, automated test that will keep passing (or start failing, loudly) as the codebase changes.
+This is the concrete payoff doc 06 section 14 set out to prove with `app.dependency_overrides` — here it's not a one-off manual script anymore, it's a permanent, automated test that will keep passing (or start failing, loudly) as the codebase changes.
 
 ---
 
@@ -469,7 +503,7 @@ createdb fastapi_demo_test
 
 ## How the output in this doc was actually captured
 
-Every error shown in sections 3 and 4 — the `InterfaceError`, the `RuntimeError` about a future attached to a different loop, and the wrong `AssertionError` about a non-empty account list — was a real failure produced by actually running `pytest tests/ -v` against a real PostgreSQL test database, in that exact order, while building this test suite for the first time; none of them were written to illustrate a point after the fact. The final, fully green 10-test run shown throughout this doc was captured with `pytest tests/ -v`, and the order-independence claim in section 4 was verified by actually re-running the same two tests in reversed order and confirming both passed. The `pydantic-settings` environment-override and validation-failure proofs in sections 1–2 were both run as standalone scripts against the real app, not asserted from the library's documentation.
+Every error shown in sections 12 and 13 — the `InterfaceError`, the `RuntimeError` about a future attached to a different loop, and the wrong `AssertionError` about a non-empty account list — was a real failure produced by actually running `pytest tests/ -v` against a real PostgreSQL test database, in that exact order, while building this test suite for the first time; none of them were written to illustrate a point after the fact. The final, fully green 10-test run shown throughout this doc was captured with `pytest tests/ -v`, and the order-independence claim in section 13 was verified by actually re-running the same two tests in reversed order and confirming both passed. The `pydantic-settings` environment-override and validation-failure proofs in sections 10–11 were both run as standalone scripts against the real app, not asserted from the library's documentation. Sections 1–9 were added later, to explain every topic from zero: every file of the suite was written out in full and run for real (`pytest -v`: 10 passed), and every demo in them — the environment-variable and `.env` runs, the import-order scripts, `--setup-show`, the two-event-loop pool demo, the `DELETE`/`TRUNCATE`/`CASCADE` SQL, the SQL-logged run of one test, and the `dependency_overrides` leak in both orders — was run for real, with pytest 9.1.1, pydantic-settings 2.16.3 and PostgreSQL 16, and its output pasted unchanged.
 
 ---
 
