@@ -1,4 +1,4 @@
-# Shared Wallet, doc 3 of 5: every folder and file, line by line (part 2 of 6)
+# Shared Wallet, doc 3 of 5: every folder and file, line by line (part 2 of 7)
 
 This is part 2 of doc 3. Doc 2 showed the whole project from above, with its folder tree; this doc goes **into** every folder and file, in the order the tree lists them, and explains every line. This part covers **the pure rules and the tables: `domain/` and `models/`**.
 
@@ -6,10 +6,11 @@ This is part 2 of doc 3. Doc 2 showed the whole project from above, with its fol
 
 - [part 1 (`03 code walkthrough_1.md`): the backend's core: the app package and `core/`, sections 1–11](03%20code%20walkthrough_1.md)
 - **part 2 (`03 code walkthrough_2.md`): the pure rules and the tables: `domain/` and `models/`, sections 12–27** (this part)
-- part 3 (`03 code walkthrough_3.md`): the shapes and the SQL: `schemas/` and `repositories/`, sections 28–44 (not written yet)
-- part 4 (`03 code walkthrough_4.md`): the business rules, first half: `services/`, sections 45–50 (not written yet)
-- part 5 (`03 code walkthrough_5.md`): the business rules, second half: `services/`, sections 51–57 (not written yet)
-- part 6 (`03 code walkthrough_6.md`): the routes: `api/`, sections 58–69 (not written yet)
+- part 3 (`03 code walkthrough_3.md`): the shapes of the data on the wire: `schemas/`, sections 28–35 (not written yet)
+- part 4 (`03 code walkthrough_4.md`): the SQL queries: `repositories/`, sections 36–44 (not written yet)
+- part 5 (`03 code walkthrough_5.md`): the business rules, first half: `services/`, sections 45–50 (not written yet)
+- part 6 (`03 code walkthrough_6.md`): the business rules, second half: `services/`, sections 51–57 (not written yet)
+- part 7 (`03 code walkthrough_7.md`): the routes: `api/`, sections 58–69 (not written yet)
 
 **How each file is explained:** a folder starts with a short list of what each of its files does. Then each file has its own numbered section with the same five parts as every doc in this series: *Simple version*, *Real-life example*, *Real-world use case*, *Technical deep dive* (the whole file with line numbers, then what each line does) and *Connecting back*. Under the code, **Who uses this file** lists the files that import it, found by reading the real `import` lines; doc 4 (button by button) and doc 5 (call chains by topic) link back to these sections for the line-level detail.
 
@@ -151,11 +152,11 @@ Floating-point numbers cannot store `0.1` exactly (`0.1 + 0.2` is `0.30000000000
 - Line 30 — puts the rest together: `head,tail` or just `tail` for small numbers.
 - Line 31 — adds `-` for negatives, the ₹ sign, the grouped rupees and the 2-digit paise. Real results: 10000000 gives `₹1,00,000.00`, 123456789 gives `₹12,34,567.89`, -3666 gives `-₹36.66`.
 
-**Who uses this file:** [`backend/app/domain/splits.py`](03%20code%20walkthrough_2.md#15-backendappdomainsplitspy-splitting-an-expense-so-the-paise-add-up), `backend/app/schemas/budgets.py`, `backend/app/schemas/expenses.py`, `backend/app/schemas/recurring.py`, `backend/app/services/balances.py`, `backend/app/services/budgets.py`, `backend/app/services/expenses.py`, `backend/app/services/imports.py`, `backend/app/services/members.py`, `backend/app/services/recurring.py`.
+**Who uses this file:** [`backend/app/domain/splits.py`](03%20code%20walkthrough_2.md#15-backendappdomainsplitspy-splitting-an-expense-so-the-paise-add-up), [`backend/app/schemas/budgets.py`](03%20code%20walkthrough_3.md#33-backendappschemasbudgetspy-budgets-and-the-dashboard), [`backend/app/schemas/expenses.py`](03%20code%20walkthrough_3.md#32-backendappschemasexpensespy-expenses-balances-and-settle-ups), [`backend/app/schemas/recurring.py`](03%20code%20walkthrough_3.md#34-backendappschemasrecurringpy-recurring-bills), `backend/app/services/balances.py`, `backend/app/services/budgets.py`, `backend/app/services/expenses.py`, `backend/app/services/imports.py`, `backend/app/services/members.py`, `backend/app/services/recurring.py`.
 
 ### Connecting back
 
-Doc 2 [section 4](02%20architecture.md#4-the-data-tables-and-how-they-connect) lists "money as integer paise" as a design choice. The frontend has the same idea in `src/lib/money.ts` (part 10).
+Doc 2 [section 4](02%20architecture.md#4-the-data-tables-and-how-they-connect) lists "money as integer paise" as a design choice. The frontend has the same idea in `src/lib/money.ts` (part 11).
 
 ---
 
@@ -201,11 +202,11 @@ Role-based access control (RBAC) is the standard way to say who may do what. Kee
 - Lines 7–9 — the three members: `OWNER = "owner"`, `MEMBER = "member"`, `VIEWER = "viewer"`. Real result: `list(Role)` is `[Role.OWNER, Role.MEMBER, Role.VIEWER]`, and `Role("owner")` turns the stored text back into the enum.
 - Lines 12–14 — `can_handle_money(role)`: true for owner and member, false for viewer. It is used by `require_money_role` in `services/base.py`, which is why a viewer's attempt to add an expense answers 403.
 
-**Who uses this file:** [`backend/app/core/deps.py`](03%20code%20walkthrough_1.md#8-backendappcoredepspy-the-dependencies-that-identify-the-caller), `backend/app/repositories/wallets.py`, `backend/app/services/balances.py`, `backend/app/services/base.py`, `backend/app/services/expenses.py`, `backend/app/services/imports.py`, `backend/app/services/members.py`, `backend/app/services/recurring.py`, `backend/app/services/wallets.py`.
+**Who uses this file:** [`backend/app/core/deps.py`](03%20code%20walkthrough_1.md#8-backendappcoredepspy-the-dependencies-that-identify-the-caller), [`backend/app/repositories/wallets.py`](03%20code%20walkthrough_4.md#38-backendapprepositorieswalletspy-queries-about-wallets-and-memberships), `backend/app/services/balances.py`, `backend/app/services/base.py`, `backend/app/services/expenses.py`, `backend/app/services/imports.py`, `backend/app/services/members.py`, `backend/app/services/recurring.py`, `backend/app/services/wallets.py`.
 
 ### Connecting back
 
-[Doc 1 section 3](01%20app%20overview.md#3-roles-owner-member-and-viewer) is the table of what each role can do; the code mostly checks this file's function and `Role.OWNER`. The frontend has a matching helper in `src/lib/roles.ts` (part 10).
+[Doc 1 section 3](01%20app%20overview.md#3-roles-owner-member-and-viewer) is the table of what each role can do; the code mostly checks this file's function and `Role.OWNER`. The frontend has a matching helper in `src/lib/roles.ts` (part 11).
 
 ---
 
@@ -391,7 +392,7 @@ This is what every expense-sharing app does (Splitwise and its competitors). The
 
 ### Connecting back
 
-[Doc 1 section 9](01%20app%20overview.md#9-balances-and-settling-up) explains balances to users. `load_balances` in `services/base.py` (part 4) collects the totals from the database and calls `compute_balances`; nothing in the database stores a balance.
+[Doc 1 section 9](01%20app%20overview.md#9-balances-and-settling-up) explains balances to users. `load_balances` in `services/base.py` (part 5) collects the totals from the database and calls `compute_balances`; nothing in the database stores a balance.
 
 ---
 
@@ -459,7 +460,7 @@ Anything that repeats (subscriptions, payroll, reminders) needs date arithmetic 
 
 ### Connecting back
 
-[Doc 1 section 12](01%20app%20overview.md#12-recurring-bills) describes the feature. `services/recurring.py` (part 5) uses both functions when a bill is created and when the scheduled job adds missed occurrences.
+[Doc 1 section 12](01%20app%20overview.md#12-recurring-bills) describes the feature. `services/recurring.py` (part 6) uses both functions when a bill is created and when the scheduled job adds missed occurrences.
 
 ---
 
@@ -521,11 +522,11 @@ In SQLAlchemy projects this "import everything in `__init__`" file is the usual 
 - Lines 3–11 — nine imports, one per model file, bringing in 15 classes: `Activity`, `Base`, `Budget` and `BudgetAlert`, `Expense`, `ExpenseShare` and `Settlement`, `Notification`, `RecurringBill`, `ImportJob`, `User`, and `Category`, `Invite`, `Membership` and `Wallet`. They are in alphabetical order by file, which is only a tidy habit.
 - Lines 13–14 — `__all__` lists the public names. It lets other files write `from app.models import User, Wallet` and tells tools these names are intentional.
 
-**Who uses this file:** `backend/app/api/ws.py`, [`backend/app/core/deps.py`](03%20code%20walkthrough_1.md#8-backendappcoredepspy-the-dependencies-that-identify-the-caller), `backend/app/repositories/budgets.py`, `backend/app/repositories/categories.py`, `backend/app/repositories/expenses.py`, `backend/app/repositories/history.py`, `backend/app/repositories/invites.py`, `backend/app/repositories/recurring.py`, `backend/app/repositories/users.py`, `backend/app/repositories/wallets.py`, `backend/app/services/auth.py`, `backend/app/services/balances.py`, `backend/app/services/base.py`, `backend/app/services/budgets.py`, `backend/app/services/categories.py`, `backend/app/services/expenses.py`, `backend/app/services/history.py`, `backend/app/services/imports.py`, `backend/app/services/members.py`, `backend/app/services/recurring.py`, `backend/app/services/wallets.py`.
+**Who uses this file:** `backend/app/api/ws.py`, [`backend/app/core/deps.py`](03%20code%20walkthrough_1.md#8-backendappcoredepspy-the-dependencies-that-identify-the-caller), [`backend/app/repositories/budgets.py`](03%20code%20walkthrough_4.md#42-backendapprepositoriesbudgetspy-queries-about-budgets-and-sent-alerts), [`backend/app/repositories/categories.py`](03%20code%20walkthrough_4.md#40-backendapprepositoriescategoriespy-queries-about-categories), [`backend/app/repositories/expenses.py`](03%20code%20walkthrough_4.md#41-backendapprepositoriesexpensespy-queries-about-expenses-shares-and-settle-ups), [`backend/app/repositories/history.py`](03%20code%20walkthrough_4.md#44-backendapprepositorieshistorypy-queries-about-activity-imports-and-notifications), [`backend/app/repositories/invites.py`](03%20code%20walkthrough_4.md#39-backendapprepositoriesinvitespy-queries-about-invites), [`backend/app/repositories/recurring.py`](03%20code%20walkthrough_4.md#43-backendapprepositoriesrecurringpy-queries-about-recurring-bills), [`backend/app/repositories/users.py`](03%20code%20walkthrough_4.md#37-backendapprepositoriesuserspy-queries-about-users), [`backend/app/repositories/wallets.py`](03%20code%20walkthrough_4.md#38-backendapprepositorieswalletspy-queries-about-wallets-and-memberships), `backend/app/services/auth.py`, `backend/app/services/balances.py`, `backend/app/services/base.py`, `backend/app/services/budgets.py`, `backend/app/services/categories.py`, `backend/app/services/expenses.py`, `backend/app/services/history.py`, `backend/app/services/imports.py`, `backend/app/services/members.py`, `backend/app/services/recurring.py`, `backend/app/services/wallets.py`.
 
 ### Connecting back
 
-`alembic/env.py` (part 7) and `tests/conftest.py` (part 8) both import `Base` from here. The classes themselves are explained in the next nine sections.
+`alembic/env.py` (part 8) and `tests/conftest.py` (part 9) both import `Base` from here. The classes themselves are explained in the next nine sections.
 
 ---
 
@@ -587,7 +588,7 @@ Predictable constraint names matter in real projects: when a migration has to dr
 
 ### Connecting back
 
-[Doc 05](../docs/05%20fastapi%20alembic%20migrations_1.md#1-the-problem-create_all-doesnt-solve) explained why migrations need stable names. The migration file (part 7) shows these names in action, for example `fk_expense_shares_expense_id_expenses`.
+[Doc 05](../docs/05%20fastapi%20alembic%20migrations_1.md#1-the-problem-create_all-doesnt-solve) explained why migrations need stable names. The migration file (part 8) shows these names in action, for example `fk_expense_shares_expense_id_expenses`.
 
 ---
 
@@ -644,7 +645,7 @@ Every application has a users table, and every other table points to it. Making 
 
 ### Connecting back
 
-`services/auth.py` (part 4) creates and reads users; the login test and the duplicate-name test are in `tests/test_auth.py` (part 8). The table has 6 columns (id, created_at and the four below), as doc 2 [section 4](02%20architecture.md#4-the-data-tables-and-how-they-connect) lists.
+`services/auth.py` (part 5) creates and reads users; the login test and the duplicate-name test are in `tests/test_auth.py` (part 9). The table has 6 columns (id, created_at and the four below), as doc 2 [section 4](02%20architecture.md#4-the-data-tables-and-how-they-connect) lists.
 
 ---
 
@@ -743,7 +744,7 @@ A **many-to-many** link (a person can be in many wallets; a wallet has many peop
 
 ### Connecting back
 
-Doc 2 [section 4](02%20architecture.md#4-the-data-tables-and-how-they-connect) drew these tables. The rules about roles and invites are in `services/members.py` (part 4); the queries are in `repositories/wallets.py` and `repositories/invites.py` (part 3).
+Doc 2 [section 4](02%20architecture.md#4-the-data-tables-and-how-they-connect) drew these tables. The rules about roles and invites are in `services/members.py` (part 5); the queries are in `repositories/wallets.py` and `repositories/invites.py` (part 5).
 
 ---
 
@@ -867,7 +868,7 @@ Splitting a record into a header (`expenses`) and its detail lines (`expense_sha
 
 ### Connecting back
 
-[Doc 1 section 17](01%20app%20overview.md#17-rules-for-tricky-situations) lists the tricky cases this protects. The 409 answer when two people save the same version is in doc 2 [section 7](02%20architecture.md#7-errors-security-and-the-outermost-layers), and `test_two_people_saving_the_same_version` checks it (part 8).
+[Doc 1 section 17](01%20app%20overview.md#17-rules-for-tricky-situations) lists the tricky cases this protects. The 409 answer when two people save the same version is in doc 2 [section 7](02%20architecture.md#7-errors-security-and-the-outermost-layers), and `test_two_people_saving_the_same_version` checks it (part 9).
 
 ---
 
@@ -936,7 +937,7 @@ A smoke alarm with a "silence" memory: it beeps once when the limit is crossed, 
 
 ### Connecting back
 
-[Doc 1 section 10](01%20app%20overview.md#10-budgets-and-alerts) explains alerts for users. `check_budget` in `services/budgets.py` (part 5) is the code that decides, and `test_alerts_fire_once_at_80_and_once_at_100` checks it (part 8).
+[Doc 1 section 10](01%20app%20overview.md#10-budgets-and-alerts) explains alerts for users. `check_budget` in `services/budgets.py` (part 6) is the code that decides, and `test_alerts_fire_once_at_80_and_once_at_100` checks it (part 9).
 
 ---
 
@@ -1008,7 +1009,7 @@ Subscriptions, rent and utility bills all work this way: store the *rule*, gener
 
 ### Connecting back
 
-[Doc 1 section 12](01%20app%20overview.md#12-recurring-bills) describes the feature; `domain/schedule.py` (above) works out the dates; `services/recurring.py` (part 5) does the work.
+[Doc 1 section 12](01%20app%20overview.md#12-recurring-bills) describes the feature; `domain/schedule.py` (above) works out the dates; `services/recurring.py` (part 6) does the work.
 
 ---
 
@@ -1076,7 +1077,7 @@ Any long-running job (imports, exports, video processing) is tracked as a **job 
 
 ### Connecting back
 
-Doc 2 [section 6](02%20architecture.md#6-work-that-happens-without-a-request) shows the job's life. The file is named `statement_import.py` rather than `import.py` because `import` is a reserved word in Python. `services/imports.py` (part 5) fills these columns in.
+Doc 2 [section 6](02%20architecture.md#6-work-that-happens-without-a-request) shows the job's life. The file is named `statement_import.py` rather than `import.py` because `import` is a reserved word in Python. `services/imports.py` (part 6) fills these columns in.
 
 ---
 
@@ -1138,7 +1139,7 @@ An **audit trail** is required in finance, health and admin software. Making the
 
 ### Connecting back
 
-[Doc 1 section 14](01%20app%20overview.md#14-activity-history) describes the screen; `BaseService.record` writes the rows (part 4), and `test_activity_cannot_be_changed` checks that a PUT or DELETE on the activity address answers 405, "method not allowed" (part 8).
+[Doc 1 section 14](01%20app%20overview.md#14-activity-history) describes the screen; `BaseService.record` writes the rows (part 5), and `test_activity_cannot_be_changed` checks that a PUT or DELETE on the activity address answers 405, "method not allowed" (part 9).
 
 ---
 
@@ -1198,6 +1199,6 @@ In-app notifications are a table per user, plus a live push to tell an open brow
 
 ### Connecting back
 
-[Doc 1 section 15](01%20app%20overview.md#15-notifications) describes the screen. `BaseService.notify` creates the rows and queues the live message (part 4); the scheduler deletes notifications older than 90 days.
+[Doc 1 section 15](01%20app%20overview.md#15-notifications) describes the screen. `BaseService.notify` creates the rows and queues the live message (part 5); the scheduler deletes notifications older than 90 days.
 
 ---
