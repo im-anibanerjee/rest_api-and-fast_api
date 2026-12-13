@@ -1,6 +1,6 @@
 # 02 — Pydantic Models & Validation, In Depth (FastAPI)
 
-This is doc 2 of the FastAPI series, picking up right where doc 01 left off. Doc 01's section 2 already introduced `Field(...)` and a single `@field_validator` as a brief taste of validation — this doc goes the rest of the way: nested models, constraining a field to a fixed set of choices, cross-field rules that need to see more than one field at once, and the less obvious half of Pydantic's job — controlling what you send *back out*, not just what you accept in. Everything below was run for real against the extended demo app in section 2, using the same `TestClient` approach doc 01 used (see the last section of this doc for the exact method) — every status code and every response body shown here is genuine captured output.
+This is doc 2 of the FastAPI series, picking up right where doc 01 left off. [Doc 01's section 2](01%20fastapi%20http%20fundamentals.md#2-the-demo-app) already introduced `Field(...)` and a single `@field_validator` as a brief taste of validation — this doc goes the rest of the way: nested models, constraining a field to a fixed set of choices, cross-field rules that need to see more than one field at once, and the less obvious half of Pydantic's job — controlling what you send *back out*, not just what you accept in. Everything below was run for real against the extended demo app in [section 2](#2-the-extended-demo-app), using the same `TestClient` approach doc 01 used (see the last section of this doc for the exact method) — every status code and every response body shown here is genuine captured output.
 
 Goal of this doc: stop treating a Pydantic model as "just a type-hinted class" and start seeing it as two separate jobs wearing one syntax — validating untrusted input on the way in, and shaping trusted output on the way out — well enough to read and write real request/response models in your actual office FastAPI codebase.
 
@@ -174,10 +174,10 @@ class AccountIn(BaseModel):
 
 What each part does:
 
-- `account_type: AccountType` — this is what actually turns the `AccountType` enum above into a validation rule. Pydantic will accept only the three string values the enum defines, and reject anything else with a clear message listing what *is* allowed (shown in section 4 below).
+- `account_type: AccountType` — this is what actually turns the `AccountType` enum above into a validation rule. Pydantic will accept only the three string values the enum defines, and reject anything else with a clear message listing what *is* allowed (shown in [section 4](#4-literal-and-enum--constraining-a-field-to-a-fixed-set-of-choices) below).
 - `address: Address` — the nesting itself: a field typed as another `BaseModel` instead of a plain `str`/`int`/`float`. Nothing special is required to make this work: Pydantic recursively validates the nested object using `Address`'s own rules, the exact same way it validates `holder` or `balance` using their own rules.
 - `internal_notes: Optional[str] = None` — declares a field that can be a string, or can be entirely absent/`None`. `Optional[str]` is shorthand for "`str` or `None`," and the `= None` default means the caller doesn't have to send this field at all.
-- Why `internal_notes` exists — specifically to demonstrate something in section 6: it's perfectly fine for your *input* model to accept data that your *output* should never show back to the caller.
+- Why `internal_notes` exists — specifically to demonstrate something in [section 6](#6-controlling-what-goes-out-response_model): it's perfectly fine for your *input* model to accept data that your *output* should never show back to the caller.
 
 **4. `AccountOut` — what the response is allowed to look like**
 
@@ -295,7 +295,7 @@ def create_account(account: AccountIn):
 
 What each part does:
 
-- `response_model=AccountOut` — the piece that actually enforces the `AccountOut`/`AccountIn` split. FastAPI runs whatever the route returns back through `AccountOut` before sending it to the client, and `AccountOut` has no `internal_notes` field to put it in — so anything by that name is silently dropped. More on exactly why that matters in section 6.
+- `response_model=AccountOut` — the piece that actually enforces the `AccountOut`/`AccountIn` split. FastAPI runs whatever the route returns back through `AccountOut` before sending it to the client, and `AccountOut` has no `internal_notes` field to put it in — so anything by that name is silently dropped. More on exactly why that matters in [section 6](#6-controlling-what-goes-out-response_model).
 - `return new_account` — one honest detail about this exact demo: the `new_account` dict built in this route never copies `internal_notes` in to begin with, so here `response_model` is a second safety net rather than the only thing removing it. Checked for real with a route whose returned dict *does* include `internal_notes`: with `response_model=AccountOut` the response was `{'id': 3, 'holder': 'Dev Patel', 'balance': 1200.0}`; without `response_model`, the exact same route sent `'internal_notes': 'flagged for KYC re-check'` back to the caller.
 
 **8. The other two routes**
@@ -470,7 +470,7 @@ Use `@field_validator` for a rule about one field in isolation (doc 01's `holder
 ## 6. Controlling what goes OUT: response_model
 
 ### Simple version
-Everything doc 01 and sections 1-5 of this doc covered is about validating what comes *in*. `response_model` is the other half of the job: controlling, deliberately, what gets sent back *out* — even if the data your function has access to contains more than that.
+Everything doc 01 and sections [1](#1-type-coercion-vs-strict-validation--what-pydantic-is-actually-doing)-[5](#5-field_validator-vs-model_validator--one-field-vs-the-whole-picture) of this doc covered is about validating what comes *in*. `response_model` is the other half of the job: controlling, deliberately, what gets sent back *out* — even if the data your function has access to contains more than that.
 
 ### Real-life example
 Think of a hospital's patient intake form versus the sign on the waiting-room display board. The intake form collects a lot — name, insurance details, medical history. The waiting-room board shows only a patient's first name and a queue number. Nobody manually scrubs the display board every time; the system is simply built so the board *only ever reads from* a narrower view of the data, one that never had the sensitive fields in it to begin with. `AccountOut` is that narrower view.
@@ -577,7 +577,7 @@ What each part does:
 
 ## Practice questions
 
-Attempt these yourself first — copy the extended demo app from section 2 into your own file, extend it, run it for real, and see what happens before checking anything. Then share your code and real output for a check.
+Attempt these yourself first — copy the extended demo app from [section 2](#2-the-extended-demo-app) into your own file, extend it, run it for real, and see what happens before checking anything. Then share your code and real output for a check.
 
 1. **Add a second nested model and break it on purpose.** Add a `PhoneNumber` model (e.g. `country_code: str` with a pattern constraint, `number: str` with a different pattern constraint) as a new field on `AccountIn`. Send a request with an invalid `number`, capture the real 422, and confirm the `loc` path correctly shows `["body", "phone", "number"]` (or whatever you name the field) rather than just `["body", "phone"]`.
 
@@ -591,7 +591,7 @@ Attempt these yourself first — copy the extended demo app from section 2 into 
 
 ### How to run the practice code and test
 
-Same two options doc 01 walked through — copy this doc's section 2 demo app into a file in your `D:\interview prep\fast_api` folder, make the change the question asks for, then either:
+Same two options doc 01 walked through — copy this doc's [section 2](#2-the-extended-demo-app) demo app into a file in your `D:\interview prep\fast_api` folder, make the change the question asks for, then either:
 
 **Option A — `TestClient`, no server needed.** Add this to the bottom of your file and run it directly with `python demo.py`:
 ```python
@@ -613,7 +613,7 @@ if __name__ == "__main__":
 
 ## How the output in this doc was actually captured
 
-Same method as doc 01: a file was written with the full extended demo app from section 2 above, a separate script imported it, built a `TestClient(app, raise_server_exceptions=False)`, and fired one real request per scenario shown in this doc — nine calls total, covering type coercion, a nested validation failure, an invalid enum value, the `response_model` field-dropping behavior, both sides of `extra="forbid"` vs the default, and both sides of the `model_validator` cross-field check. Every status code and response body shown above is that script's real printed output, pasted in verbatim — nothing in this doc was typed from memory or reasoned out without running it.
+Same method as doc 01: a file was written with the full extended demo app from [section 2](#2-the-extended-demo-app) above, a separate script imported it, built a `TestClient(app, raise_server_exceptions=False)`, and fired one real request per scenario shown in this doc — nine calls total, covering type coercion, a nested validation failure, an invalid enum value, the `response_model` field-dropping behavior, both sides of `extra="forbid"` vs the default, and both sides of the `model_validator` cross-field check. Every status code and response body shown above is that script's real printed output, pasted in verbatim — nothing in this doc was typed from memory or reasoned out without running it.
 
 ---
 

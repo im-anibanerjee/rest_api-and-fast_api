@@ -1,6 +1,6 @@
 # 03 — Routers & Dependency Injection (FastAPI)
 
-This is doc 3 of the FastAPI series, picking up right after doc 02's deep dive into Pydantic models. Doc 01 and doc 02 both put every route in one file on one `app` object — fine for a demo, but no real API stays that small. This doc covers the two things that let a FastAPI codebase grow without turning into one unreadable file: splitting routes across **routers**, and sharing logic across routes with **dependency injection** (`Depends()`). Everything below was run for real against the extended demo app in section 2, using the same `TestClient` approach doc 01 and doc 02 used (see the last section of this doc for the exact method) — every status code and every response body shown here is genuine captured output.
+This is doc 3 of the FastAPI series, picking up right after doc 02's deep dive into Pydantic models. Doc 01 and doc 02 both put every route in one file on one `app` object — fine for a demo, but no real API stays that small. This doc covers the two things that let a FastAPI codebase grow without turning into one unreadable file: splitting routes across **routers**, and sharing logic across routes with **dependency injection** (`Depends()`). Everything below was run for real against the extended demo app in [section 2](#2-the-extended-demo-app), using the same `TestClient` approach doc 01 and doc 02 used (see the last section of this doc for the exact method) — every status code and every response body shown here is genuine captured output.
 
 Goal of this doc: stop thinking of `Depends()` as "a thing you occasionally see in FastAPI tutorials" and start seeing routers and dependencies as the two tools that let you organize a growing API — splitting *where* routes live, and sharing *what runs before* a route, without copy-pasting the same checks into every function.
 
@@ -209,7 +209,7 @@ status: 404
 
 Same account, same underlying data, fetched through two different URL prefixes — the internal mount's response genuinely contains two fields (`internal_notes`, `debug_raw_id`) the external mount's response never includes at all. That's not a filter hiding them at request time; it's `response_model` itself: Pydantic builds the actual response from whichever model the route declared, and `AccountExternalOut` simply never mentions those two field names, so there's nothing for them to appear as. The internal-only route 404s cleanly when requested through the external mount, for the plainer reason that it was never registered on that router instance at all.
 
-This doc's own demo app (section 2 onward) never actually does this — it mounts each router exactly once, same as "pattern A, used once" above. The internal/external split above is a separate, small, standalone demo, built and run purely to verify this one concept for real; nothing in sections 2 onward depends on it existing.
+This doc's own demo app ([section 2](#2-the-extended-demo-app) onward) never actually does this — it mounts each router exactly once, same as "pattern A, used once" above. The internal/external split above is a separate, small, standalone demo, built and run purely to verify this one concept for real; nothing in [sections 2](#2-the-extended-demo-app) onward depends on it existing.
 
 ### Connecting back
 Routers don't add any new capability FastAPI didn't already have — every route on a router could, in principle, be written directly on `app`. What routers buy you is purely organizational: as the Accounts API grows past the handful of routes in this doc into dozens of real endpoints, "every route lives directly on `app` in one file" stops being viable long before "every route lives on a router in its own file, with `app` just wiring routers together" does.
@@ -449,7 +449,7 @@ call_count = {"n": 0}
 
 What each part does:
 
-- `db_log: list[str] = []` — creates one plain Python list the moment this file is first imported. Because it's written at the top level of the module (not inside any function), every request, from every route in the whole app, shares this exact same list. That's deliberate; it's what lets section 5 and section 8 show a running log across multiple calls.
+- `db_log: list[str] = []` — creates one plain Python list the moment this file is first imported. Because it's written at the top level of the module (not inside any function), every request, from every route in the whole app, shares this exact same list. That's deliberate; it's what lets [section 5](#5-yield-dependencies--setup-and-guaranteed-teardown) and [section 8](#8-a-quick-note-on-dependency-caching-within-one-request) show a running log across multiple calls.
 - `VALID_API_KEY = "topsecret123"` — a plain constant standing in for a real secret. A real app would read this from an environment variable or a secrets manager, never hardcode it; a hardcoded string is enough to demonstrate the mechanism itself.
 - `call_count = {"n": 0}` — looks like an odd way to store one number: a dict with a single key, `"n"`, instead of just `call_count = 0`.
 - Why a dict instead of a plain number — a Python scoping rule. Inside `count_call()` below, `call_count["n"] += 1` is modifying the dict that already exists, which is always allowed from inside a function. Writing `call_count += 1` on a plain int, instead, would try to create a brand-new *local* variable named `call_count` inside the function, which Python blocks unless you add a `global call_count` line first. Wrapping the number in a dict sidesteps needing `global` at all — a small trick that shows up often in real code.
@@ -475,7 +475,7 @@ What each part does:
 - `x_api_key` vs. the real header `X-API-Key` — FastAPI looks for a header literally named `X-API-Key` (capitalized, hyphenated) even though the Python parameter is named `x_api_key` (lowercase, underscored). FastAPI converts between the two naming conventions for you, since real HTTP headers traditionally use hyphens and Python names can't.
 - `str | None` — a type hint meaning "a string, or `None`". It's the modern shorthand for what doc 02 would have written as `Optional[str]`.
 - The two `if` checks — plain checks, each raising `HTTPException` with a 401 status when something's wrong.
-- `return x_api_key` — hands back the validated key string if both checks pass. That return value only matters when this dependency is used per-route rather than router-wide (see section 6).
+- `return x_api_key` — hands back the validated key string if both checks pass. That return value only matters when this dependency is used per-route rather than router-wide (see [section 6](#6-dependencies-at-the-router-level-vs-per-route)).
 
 **4. `get_account_or_404` — a dependency that reads the URL path**
 
@@ -538,7 +538,7 @@ def count_call() -> int:
 What each part does:
 
 - `call_count["n"] += 1` / `return call_count["n"]` — increments the counter and returns the new value, nothing else to it.
-- Why it exists — purely to make section 8's dependency-caching demo visible.
+- Why it exists — purely to make [section 8](#8-a-quick-note-on-dependency-caching-within-one-request)'s dependency-caching demo visible.
 
 **7. `get_db` — a yield dependency**
 
@@ -561,7 +561,7 @@ What each part does:
 - `yield` instead of `return` — the same generator syntax as any other Python generator function, just put to a new use here.
 - `db_log.append("OPEN session")` — runs first.
 - `yield session` — the point where this function pauses and hands `session` over to whatever called it (the route).
-- `finally:` block — everything in it runs only after the route is completely done with the session, guaranteed, even if the route raises an exception along the way (full mechanics in section 5).
+- `finally:` block — everything in it runs only after the route is completely done with the session, guaranteed, even if the route raises an exception along the way (full mechanics in [section 5](#5-yield-dependencies--setup-and-guaranteed-teardown)).
 
 **In `app/routers/accounts.py`:**
 
@@ -578,7 +578,7 @@ from app.dependencies import Pagination, count_call, get_account_or_404, get_db
 
 What each part does:
 
-- `APIRouter` and `Depends` — the two central new names this whole doc is built around. `APIRouter` is the class you instantiate to get a "drawer" object (section 1); `Depends` is the function you wrap around another function or class to tell FastAPI "resolve this first, then hand me the result."
+- `APIRouter` and `Depends` — the two central new names this whole doc is built around. `APIRouter` is the class you instantiate to get a "drawer" object ([section 1](#1-why-split-into-routers-at-all)); `Depends` is the function you wrap around another function or class to tell FastAPI "resolve this first, then hand me the result."
 - `from app.dependencies import Pagination, count_call, get_account_or_404, get_db` — pulls four specific names in from the other file. It's the same `from <module> import <names>` syntax already used for `fastapi`/`pydantic`, just now pointed at this project's own file instead of an installed library.
 
 **9. The router object and the in-memory storage**
@@ -617,7 +617,7 @@ What each part does:
 - `@router.get` — the decorator is `@router.get`, not `@app.get`, because this route belongs to the router, not the app directly.
 - `""` as the path — just an empty string, because `prefix="/accounts"` already supplies the `/accounts` part. Once this router is included into the real app, this becomes `GET /accounts`.
 - `response_model=list[AccountOut]` — new syntax. Doc 02 showed `response_model=AccountOut` for one object; `list[AccountOut]` is the same idea for "a list of that shape": every item in whatever this route returns gets validated and filtered through `AccountOut`, one at a time.
-- `pagination: Pagination = Depends()` — the actual, literal syntax `Depends()` uses. Writing `Depends()` (or `Depends(Pagination)`, see section 4) as a parameter's default value is what tells FastAPI: "before running `list_accounts`, go build a `Pagination` object first, using whatever `Pagination.__init__` needs from the request, and hand me that finished object as `pagination`."
+- `pagination: Pagination = Depends()` — the actual, literal syntax `Depends()` uses. Writing `Depends()` (or `Depends(Pagination)`, see [section 4](#4-classes-as-dependencies--pagination)) as a parameter's default value is what tells FastAPI: "before running `list_accounts`, go build a `Pagination` object first, using whatever `Pagination.__init__` needs from the request, and hand me that finished object as `pagination`."
 - Nothing special about the word `Depends` — it's not special Python syntax on its own. It's an ordinary function call, used in a spot (a parameter's default value) where FastAPI specifically goes looking for it.
 
 **11. `_dependency_cache_demo`**
@@ -632,7 +632,7 @@ def dependency_cache_demo(first: int = Depends(count_call), second: int = Depend
 
 What each part does:
 
-- The whole route — explained by its own code comment in the file above and by section 8 further down. Its only job is to make dependency caching visible.
+- The whole route — explained by its own code comment in the file above and by [section 8](#8-a-quick-note-on-dependency-caching-within-one-request) further down. Its only job is to make dependency caching visible.
 
 **12. `get_account` — a function dependency in action**
 
@@ -647,7 +647,7 @@ def get_account(account: dict = Depends(get_account_or_404)):
 What each part does:
 
 - `Depends(get_account_or_404)` — the same `Depends(...)` syntax, this time wrapped around a plain function instead of a class.
-- Where `account_id` comes from — it never appears anywhere in `get_account`'s own parameter list. FastAPI sees that `get_account_or_404` (the function `Depends()` points at) needs an `account_id` parameter, and pulls that straight from this route's own URL path (`/{account_id}`) to satisfy it, before ever calling `get_account` itself (full mechanics in section 3).
+- Where `account_id` comes from — it never appears anywhere in `get_account`'s own parameter list. FastAPI sees that `get_account_or_404` (the function `Depends()` points at) needs an `account_id` parameter, and pulls that straight from this route's own URL path (`/{account_id}`) to satisfy it, before ever calling `get_account` itself (full mechanics in [section 3](#3-function-dependencies-that-read-the-path--get_account_or_404)).
 
 **13. `create_account` — a yield dependency in action**
 
@@ -667,7 +667,7 @@ def create_account(account: AccountIn, db: dict = Depends(get_db)):
 What each part does:
 
 - `account: AccountIn` — the same request-body pattern from doc 02.
-- `db: dict = Depends(get_db)` — the new part. Because `get_db` is written with `yield`, FastAPI runs its setup code, hands this route the yielded `session` dict as `db`, and only runs `get_db`'s teardown code once this whole function has returned (section 5).
+- `db: dict = Depends(get_db)` — the new part. Because `get_db` is written with `yield`, FastAPI runs its setup code, hands this route the yielded `session` dict as `db`, and only runs `get_db`'s teardown code once this whole function has returned ([section 5](#5-yield-dependencies--setup-and-guaranteed-teardown)).
 
 **14. `update_balance` — two dependencies in one signature**
 
@@ -713,7 +713,7 @@ router = APIRouter(prefix="/transfers", tags=["transfers"], dependencies=[Depend
 What each part does:
 
 - `dependencies=[Depends(verify_api_key)]` — the new piece here, passed directly into the `APIRouter(...)` constructor instead of onto one specific route.
-- What that changes — `verify_api_key` now runs before *every single route* registered on this router, without any of those routes mentioning it themselves (full mechanics in section 6).
+- What that changes — `verify_api_key` now runs before *every single route* registered on this router, without any of those routes mentioning it themselves (full mechanics in [section 6](#6-dependencies-at-the-router-level-vs-per-route)).
 
 **17. `TransferRequest` and `create_transfer`**
 
@@ -771,7 +771,7 @@ status: 404
 {"detail": "Account 999 not found"}
 ```
 
-`get_account`'s own body is just `return account` — one line. All the actual logic, including the 404, lives in the dependency, reused identically by `update_balance` further down in section 2's code.
+`get_account`'s own body is just `return account` — one line. All the actual logic, including the 404, lives in the dependency, reused identically by `update_balance` further down in [section 2](#2-the-extended-demo-app)'s code.
 
 ### Technical deep dive
 This works because FastAPI resolves dependencies recursively, re-running its normal "where does this parameter come from" logic *inside* a dependency function exactly the way it does for a route function: no type hint with a special marker means "look in the path/query for a matching name," a `Body(...)`/`Header(...)` annotation means look there instead, and a nested `Depends(...)` means resolve that one first. `get_account_or_404` isn't doing anything magic — it's just a function FastAPI calls for you, with its own arguments filled in the normal way, before calling your actual route function with whatever that dependency returned.
@@ -1003,7 +1003,7 @@ This matters whenever a dependency does real work you don't want repeated for no
 
 ## Practice questions
 
-Attempt these yourself first — recreate the four-file structure from section 2 in your own `D:\interview prep\fast_api` folder, extend it, run it for real, and see what happens before checking anything. Then share your code and real output for a check.
+Attempt these yourself first — recreate the four-file structure from [section 2](#2-the-extended-demo-app) in your own `D:\interview prep\fast_api` folder, extend it, run it for real, and see what happens before checking anything. Then share your code and real output for a check.
 
 1. **Add a new router from scratch.** Create a third `APIRouter` (your choice of domain — a simple `/transactions` history endpoint for an account works well) with its own prefix and tag, add at least one real route to it, wire it into `main.py` with `include_router`, and capture a real successful call against it.
 
@@ -1011,13 +1011,13 @@ Attempt these yourself first — recreate the four-file structure from section 2
 
 3. **Deliberately trigger the route-ordering bug, then fix it.** Take `dependency_cache_demo` and `get_account`, swap their order in the file so `"/{account_id}"` is now defined first, restart, and capture the real (wrong) response when you hit `/accounts/_dependency_cache_demo` — it should get swallowed by the `{account_id}` route instead. Then move it back, confirm the real correct response returns, and explain in writing why the order mattered.
 
-4. **Write your own yield dependency with a failure case.** Add a yield dependency that logs "OPEN" and "CLOSE" the same way `get_db` does, but use it in a route that deliberately raises an `HTTPException` partway through (after the dependency has already opened). Capture real output showing "CLOSE" still appears in the log even though the route raised — this is the guarantee from section 5.
+4. **Write your own yield dependency with a failure case.** Add a yield dependency that logs "OPEN" and "CLOSE" the same way `get_db` does, but use it in a route that deliberately raises an `HTTPException` partway through (after the dependency has already opened). Capture real output showing "CLOSE" still appears in the log even though the route raised — this is the guarantee from [section 5](#5-yield-dependencies--setup-and-guaranteed-teardown).
 
 5. **Override a dependency that returns real data, not just an auth gate.** Pick `get_account_or_404` and override it in a small test script so it returns a fake account dict without ever checking the real `accounts` dictionary. Call `/accounts/999` (which would normally 404) and capture the real 200 response the override produces instead, then clear the override and confirm `/accounts/999` goes back to a real 404.
 
 ### How to run the practice code and test
 
-Same two options doc 01 and doc 02 walked through — recreate the file structure from section 2 in your `D:\interview prep\fast_api` folder, make the change the question asks for, then either:
+Same two options doc 01 and doc 02 walked through — recreate the file structure from [section 2](#2-the-extended-demo-app) in your `D:\interview prep\fast_api` folder, make the change the question asks for, then either:
 
 **Option A — `TestClient`, no server needed.** Add a small script alongside your `app/` package:
 ```python
@@ -1030,13 +1030,13 @@ print("status:", response.status_code)
 print("body:", response.json())
 ```
 
-**Option B — a real running server**, with `uvicorn app.main:app --reload` (run from the folder containing the `app/` package), then either `curl` or the `/docs` Swagger UI — this time you'll actually see the "accounts" and "transfers" tags grouping routes separately, which is the `tags=[...]` argument from section 1 in action.
+**Option B — a real running server**, with `uvicorn app.main:app --reload` (run from the folder containing the `app/` package), then either `curl` or the `/docs` Swagger UI — this time you'll actually see the "accounts" and "transfers" tags grouping routes separately, which is the `tags=[...]` argument from [section 1](#1-why-split-into-routers-at-all) in action.
 
 ## How the output in this doc was actually captured
 
-Same method as doc 01 and doc 02: the four files from section 2 were written for real, a separate script imported `app.main.app`, built a `TestClient(app, raise_server_exceptions=False)`, and fired one real request per scenario shown in this doc — eleven calls total, covering pagination, the path-parameter dependency's success and 404 paths, a yield dependency's open/close log on two different routes, a router-level auth gate's blocked/wrong-key/success paths, a cross-field validation failure still firing inside a router, a dependency override being applied and then cleared, and the per-request dependency-caching counter across two separate requests. Every status code and response body shown above is that script's real printed output, pasted in verbatim — nothing in this doc was typed from memory or reasoned out without running it.
+Same method as doc 01 and doc 02: the four files from [section 2](#2-the-extended-demo-app) were written for real, a separate script imported `app.main.app`, built a `TestClient(app, raise_server_exceptions=False)`, and fired one real request per scenario shown in this doc — eleven calls total, covering pagination, the path-parameter dependency's success and 404 paths, a yield dependency's open/close log on two different routes, a router-level auth gate's blocked/wrong-key/success paths, a cross-field validation failure still firing inside a router, a dependency override being applied and then cleared, and the per-request dependency-caching counter across two separate requests. Every status code and response body shown above is that script's real printed output, pasted in verbatim — nothing in this doc was typed from memory or reasoned out without running it.
 
-Section 1's internal-vs-external router-factory example and section 4's `limit=500` validation error were each verified the same way, but as their own separate, standalone scripts outside the four-file app above — the `build_accounts_router("internal" / "external")` example was written as its own tiny app, run under `TestClient`, and hit with all four requests shown (both account fetches, both `_debug/raw` calls); the Swagger screenshot embedded in section 1 was captured from that same app actually running (via `uvicorn`), with both tag groups and both schemas expanded, not mocked up or drawn by hand. The `limit=500` 422 body in section 4 came from a separate three-line `Pagination` + route test, also run for real. None of this changes or depends on the main four-file app from section 2 — both are small, disposable scripts built solely to confirm these two specific claims before writing them into the doc.
+[Section 1](#1-why-split-into-routers-at-all)'s internal-vs-external router-factory example and [section 4](#4-classes-as-dependencies--pagination)'s `limit=500` validation error were each verified the same way, but as their own separate, standalone scripts outside the four-file app above — the `build_accounts_router("internal" / "external")` example was written as its own tiny app, run under `TestClient`, and hit with all four requests shown (both account fetches, both `_debug/raw` calls); the Swagger screenshot embedded in [section 1](#1-why-split-into-routers-at-all) was captured from that same app actually running (via `uvicorn`), with both tag groups and both schemas expanded, not mocked up or drawn by hand. The `limit=500` 422 body in [section 4](#4-classes-as-dependencies--pagination) came from a separate three-line `Pagination` + route test, also run for real. None of this changes or depends on the main four-file app from [section 2](#2-the-extended-demo-app) — both are small, disposable scripts built solely to confirm these two specific claims before writing them into the doc.
 
 ---
 

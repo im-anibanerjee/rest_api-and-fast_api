@@ -1,6 +1,6 @@
 # 09 — WebSockets, part 4 of 4: the original deep dive, and the interview and practice questions (FastAPI)
 
-This is part 4 of doc 09, which has four parts. This part covers the doc's original sections, now numbered 11–15, and the interview and practice questions for the whole of doc 09. The section numbers carry on from the earlier parts. **Part 1**, `09 fastapi websockets_1.md`: what doc 09 adds and the folder after it (section 1), polling vs being told (section 2), what travels on the wire — TCP, HTTP, the handshake and frames (section 3), and the route's loop (section 4). **Part 2**, `09 fastapi websockets_2.md`: watchers and the manager (section 5), why there is one shared manager (section 6), and who calls the WebSocket route (section 7). **Part 3**, `09 fastapi websockets_3.md`: reading the test (section 8), `WebSocketDisconnect` vs `ExpiredSignatureError` (section 9), and commit-then-broadcast (section 10).
+This is part 4 of doc 09, which has four parts. This part covers the doc's original sections, now numbered 11–15, and the interview and practice questions for the whole of doc 09. The section numbers carry on from the earlier parts. **Part 1**, `09 fastapi websockets_1.md`: what doc 09 adds and the folder after it ([section 1](09%20fastapi%20websockets_1.md#1-what-doc-09-adds-and-where-it-lives-the-folder-after-doc-09)), polling vs being told ([section 2](09%20fastapi%20websockets_1.md#2-what-doc-09-is-about-asking-again-and-again-vs-being-told)), what travels on the wire — TCP, HTTP, the handshake and frames ([section 3](09%20fastapi%20websockets_1.md#3-on-the-wire-an-http-request-the-handshake-and-websocket-frames)), and the route's loop ([section 4](09%20fastapi%20websockets_1.md#4-the-routes-loop-the-function-is-the-connection)). **Part 2**, `09 fastapi websockets_2.md`: watchers and the manager ([section 5](09%20fastapi%20websockets_2.md#5-watchers-connections-and-the-manager)), why there is one shared manager ([section 6](09%20fastapi%20websockets_2.md#6-why-one-shared-manager-a-recap-of-doc-06s-lesson)), and who calls the WebSocket route ([section 7](09%20fastapi%20websockets_2.md#7-who-calls-the-websocket-route-and-why-its-a-route-at-all)). **Part 3**, `09 fastapi websockets_3.md`: reading the test ([section 8](09%20fastapi%20websockets_3.md#8-reading-the-test-app-testclient-websocket_connect-receive_json-and-clientpost)), `WebSocketDisconnect` vs `ExpiredSignatureError` ([section 9](09%20fastapi%20websockets_3.md#9-websocketdisconnect-compared-with-expiredsignatureerror)), and commit-then-broadcast ([section 10](09%20fastapi%20websockets_3.md#10-commit-first-then-broadcast-a-recap-of-doc-04s-commit)).
 
 Everything below was run for real, with FastAPI `0.165.0`, uvicorn `0.54.0` and the `websockets` library, against a real PostgreSQL database. Every printed line and every response shown is the genuine output.
 
@@ -98,11 +98,11 @@ What each part does:
 - `connect(...)` — `await websocket.accept()` completes the connection (see "Connecting back" below), then `self._watchers.setdefault(account_id, []).append(websocket)` adds it to that account's list, creating an empty list first if this is the account's first watcher.
 - `disconnect(...)` — removes that one connection from its account's list, and deletes the account's entry entirely once nobody is left watching it.
 - `broadcast_balance_update(...)` — goes through every connection watching that account and sends each one `{"account_id": ..., "balance": ...}` as JSON, with `send_json`.
-- `manager = ConnectionManager()` — a single module-level `manager` instance, imported both by the WebSocket route (section 13) and by `transfers.py` (section 14). It's the same "one shared instance" idea doc 06 section 14 had to learn the hard way with `InMemoryAccountRepository`, except this time built correctly from the start, because that lesson was already learned.
+- `manager = ConnectionManager()` — a single module-level `manager` instance, imported both by the WebSocket route ([section 13](#13-the-websocket-route-itself)) and by `transfers.py` ([section 14](#14-wiring-the-push-into-transferspy)). It's the same "one shared instance" idea [doc 06 section 14](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_5.md#14-the-actual-proof-swapping-the-repository-with-appdependency_overrides) had to learn the hard way with `InMemoryAccountRepository`, except this time built correctly from the start, because that lesson was already learned.
 
 ### Connecting back
 
-`websocket.accept()` is the one line that actually performs the HTTP-to-WebSocket protocol upgrade mentioned in section 11 — nothing is "connected" from the server's point of view until this runs.
+`websocket.accept()` is the one line that actually performs the HTTP-to-WebSocket protocol upgrade mentioned in [section 11](#11-why-a-websocket-here-instead-of-just-polling) — nothing is "connected" from the server's point of view until this runs.
 
 ---
 
@@ -149,7 +149,7 @@ What each part does:
 - `while True: await websocket.receive_text()` — waits for messages forever. This demo ignores whatever arrives; the loop exists so the route notices when the client goes away (the "Simple version" above explains why).
 - `except WebSocketDisconnect:` — raised by `receive_text()` the moment the client disconnects. `manager.disconnect(...)` then removes that connection, so no later broadcast tries to send to a closed connection.
 
-A first, basic proof with `TestClient`'s own WebSocket support (useful for routine tests, though section 15 finds its limits for the deeper proof):
+A first, basic proof with `TestClient`'s own WebSocket support (useful for routine tests, though [section 15](#15-the-deeper-proof-two-real-independent-connections-over-a-real-socket) finds its limits for the deeper proof):
 
 ```python
 from fastapi.testclient import TestClient
@@ -170,7 +170,7 @@ TRANSFER 200 {'status': 'ok', 'transfer': {'from_account_id': 1, 'to_account_id'
 WS MESSAGE RECEIVED {'account_id': 3, 'balance': 80.0}
 ```
 
-(The two `import` lines bring in `TestClient` and the app it drives; section 8 explains every line of this test.)
+(The two `import` lines bring in `TestClient` and the app it drives; [section 8](09%20fastapi%20websockets_3.md#8-reading-the-test-app-testclient-websocket_connect-receive_json-and-clientpost) explains every line of this test.)
 
 The message arrived with no polling — `ws.receive_json()` simply blocked until the server actually sent something, which it did the moment the transfer committed.
 
@@ -227,11 +227,11 @@ This is the same `AsyncSession`/commit sequence from doc 04 — the broadcast ha
 
 ### Simple version
 
-`TestClient`'s websocket support (section 13) is genuinely useful, but it's still the same in-process ASGI transport doc 08 found a timing quirk in. To prove this actually works the way a real deployed app would — two unrelated clients, a completely separate HTTP call triggering the push, a disconnect handled cleanly — this was run against a real `uvicorn` server instead.
+`TestClient`'s websocket support ([section 13](#13-the-websocket-route-itself)) is genuinely useful, but it's still the same in-process ASGI transport doc 08 found a timing quirk in. To prove this actually works the way a real deployed app would — two unrelated clients, a completely separate HTTP call triggering the push, a disconnect handled cleanly — this was run against a real `uvicorn` server instead.
 
 ### Real-life example
 
-Section 13's proof is like testing an intercom system by having one person both push the button and listen for the buzz. This section is like having two different people in two different rooms, and a third person at the front door pressing the button — a much more honest test of "does this actually reach someone else."
+[Section 13](#13-the-websocket-route-itself)'s proof is like testing an intercom system by having one person both push the button and listen for the buzz. This section is like having two different people in two different rooms, and a third person at the front door pressing the button — a much more honest test of "does this actually reach someone else."
 
 ### Real-world use case
 
@@ -304,7 +304,7 @@ No error, no traceback, for either transfer — including the one sent after `ws
 
 ### Connecting back
 
-This is the same "prove it against a real socket, not just `TestClient`" lesson doc 08 section 9 learned the hard way with background-task timing — applied here proactively instead of after a confusing result, precisely because that lesson had already been learned.
+This is the same "prove it against a real socket, not just `TestClient`" lesson [doc 08 section 9](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_2.md#9-background-tasks-work-that-happens-after-the-response-is-already-gone) learned the hard way with background-task timing — applied here proactively instead of after a confusing result, precisely because that lesson had already been learned.
 
 ---
 
@@ -316,9 +316,9 @@ This is the same "prove it against a real socket, not just `TestClient`" lesson 
 4. Why is `ConnectionManager` a single shared module-level instance (`manager`) rather than something constructed fresh per connection?
 5. Why does `broadcast_balance_update` get `await`ed directly in `transfers.py`, instead of being scheduled with `background_tasks.add_task(...)` the way the audit log is?
 6. What's the actual limitation of `ConnectionManager`'s in-memory `_watchers` dict if this app were ever run as more than one server process at once?
-7. In the section 15 proof, why did `ws1` and `ws3` each only receive one message, not both transfers' updates?
+7. In the [section 15](#15-the-deeper-proof-two-real-independent-connections-over-a-real-socket) proof, why did `ws1` and `ws3` each only receive one message, not both transfers' updates?
 8. What real error would you expect if `manager.disconnect` were never called when a client disconnects, and a later broadcast tried to send to that now-closed socket?
-9. Why was `TestClient`'s websocket support good enough for section 13's basic proof but not trusted alone for the deeper proof in section 15?
+9. Why was `TestClient`'s websocket support good enough for [section 13](#13-the-websocket-route-itself)'s basic proof but not trusted alone for the deeper proof in [section 15](#15-the-deeper-proof-two-real-independent-connections-over-a-real-socket)?
 10. If two different browser tabs both opened a connection to `/ws/accounts/3` at the same time, what would `self._watchers[3]` actually contain, and what would both tabs receive on the next transfer?
 
 ## Practice questions
@@ -331,7 +331,7 @@ This is the same "prove it against a real socket, not just `TestClient`" lesson 
 
 ### How to run the practice code and test
 
-Section 13's basic proof works fine with `TestClient`:
+[Section 13](#13-the-websocket-route-itself)'s basic proof works fine with `TestClient`:
 
 ```python
 from fastapi.testclient import TestClient
@@ -343,7 +343,7 @@ with TestClient(app) as client:
         ...
 ```
 
-Section 15's deeper proof needs a real running server and a real WebSocket client library:
+[Section 15](#15-the-deeper-proof-two-real-independent-connections-over-a-real-socket)'s deeper proof needs a real running server and a real WebSocket client library:
 
 ```
 uvicorn app.main:app --host 127.0.0.1 --port 8009
@@ -363,7 +363,7 @@ Then, from a second terminal/script, trigger a real transfer against that same a
 
 ## How the output in this doc was actually captured
 
-Section 13's proof ran with `TestClient`'s real `websocket_connect` support, in-process, against the same PostgreSQL database as every prior doc. Section 15's proof ran against a genuinely started `uvicorn` server on `127.0.0.1:8009`, with two real, separate WebSocket connections opened using the `websockets` library, and the triggering transfer sent by a completely independent `urllib` HTTP client — nothing here shares state or a thread with the WebSocket connections except through the actual running server process. The disconnect-safety check (closing `ws1` and confirming no server-side error on the next broadcast) was verified by reading the real `uvicorn` server log directly, not by assuming the `try`/`except` in `ws_manager.py` was sufficient.
+[Section 13](#13-the-websocket-route-itself)'s proof ran with `TestClient`'s real `websocket_connect` support, in-process, against the same PostgreSQL database as every prior doc. [Section 15](#15-the-deeper-proof-two-real-independent-connections-over-a-real-socket)'s proof ran against a genuinely started `uvicorn` server on `127.0.0.1:8009`, with two real, separate WebSocket connections opened using the `websockets` library, and the triggering transfer sent by a completely independent `urllib` HTTP client — nothing here shares state or a thread with the WebSocket connections except through the actual running server process. The disconnect-safety check (closing `ws1` and confirming no server-side error on the next broadcast) was verified by reading the real `uvicorn` server log directly, not by assuming the `try`/`except` in `ws_manager.py` was sufficient.
 
 ---
 

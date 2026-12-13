@@ -1,6 +1,6 @@
 # 01 — HTTP Fundamentals & REST Principles (FastAPI)
 
-This is doc 1 of the FastAPI series. Everything in this doc was run for real against the demo app shown in section 2, using FastAPI's `TestClient` — every status code and every response body you see here is genuine captured output, not something typed from memory. To reproduce any of it yourself, copy the app code from section 2 into a file and run it with `uvicorn` (explained in section 2 — in short, the actual program that makes your FastAPI app reachable over a real network), or drive it with `TestClient` the way this doc's output was captured.
+This is doc 1 of the FastAPI series. Everything in this doc was run for real against the demo app shown in [section 2](#2-the-demo-app), using FastAPI's `TestClient` — every status code and every response body you see here is genuine captured output, not something typed from memory. To reproduce any of it yourself, copy the app code from [section 2](#2-the-demo-app) into a file and run it with `uvicorn` (explained in [section 2](#2-the-demo-app) — in short, the actual program that makes your FastAPI app reachable over a real network), or drive it with `TestClient` the way this doc's output was captured.
 
 Goal of this doc: understand what actually happens when your React/Node frontend talks to your FastAPI backend — the request/response cycle, HTTP methods, status codes, idempotency, and the core REST ideas — well enough that reading any FastAPI route in your real office codebase stops feeling like magic.
 
@@ -30,12 +30,12 @@ Breaking that down further, in plain words, piece by piece:
 
 - **"Opens a network connection to a server"** — your frontend's code (running in the user's browser, or in Node) reaches out, over the internet or a local network, to the actual computer running your FastAPI app. Think of this like picking up a phone and dialing a number — a connection has to be established before you can say anything.
 - **"A server"** — this is just the computer (or process on a computer) that's sitting there, running your FastAPI code, waiting for requests to arrive. "Your FastAPI app" and "the server" mean the same thing here, for this doc's purposes.
-- **"A request"** — the actual message your frontend sends once connected. It has four parts: a **method** (what kind of thing you want to do — covered fully in section 3), a **URL** (which resource you want — `/accounts/1` means "account number 1"), **headers** (small pieces of metadata about the request itself — covered in section 5), and optionally a **body** (the actual data you're sending, like the new account details on a `POST`).
-- **"The server runs some Python code"** — this is the part *you* write. FastAPI looks at the method + URL and finds the matching function you wrote (this matching is called **routing** — more in section 2), then runs it.
-- **"Sends back a response"** — the server's answer, with the same basic shape as a request: a **status code** (a 3-digit number saying what happened — full breakdown in section 4), headers, and optionally a body (the actual data you asked for).
+- **"A request"** — the actual message your frontend sends once connected. It has four parts: a **method** (what kind of thing you want to do — covered fully in [section 3](#3-http-methods-and-what-they-mean)), a **URL** (which resource you want — `/accounts/1` means "account number 1"), **headers** (small pieces of metadata about the request itself — covered in [section 5](#5-headers-metadata-about-the-requestresponse-not-the-content-itself)), and optionally a **body** (the actual data you're sending, like the new account details on a `POST`).
+- **"The server runs some Python code"** — this is the part *you* write. FastAPI looks at the method + URL and finds the matching function you wrote (this matching is called **routing** — more in [section 2](#2-the-demo-app)), then runs it.
+- **"Sends back a response"** — the server's answer, with the same basic shape as a request: a **status code** (a 3-digit number saying what happened — full breakdown in [section 4](#4-status-codes-what-they-actually-tell-the-caller)), headers, and optionally a body (the actual data you asked for).
 - **"The connection closes... and that's it"** — once the answer is sent, nothing is kept around. The server doesn't keep a memory of "oh, this person just asked for account 1" sitting anywhere by default.
 
-That last point is the REST principle called **statelessness**. In even simpler words: imagine a shopkeeper with total amnesia between customers — every single time you walk up to the counter, you have to tell them your name and what you want all over again, because they genuinely don't remember you from thirty seconds ago, even if you were just there. That's your API server. Every request must carry everything the server needs to handle it (who you are, what you want) — the server is not sitting there "remembering" that you're logged in from your last click. That's exactly why auth tokens get sent on *every* request, not just once at login (more on this in section 5, and in full depth in doc 09 on OAuth2/JWT) — there's no memory to rely on in between.
+That last point is the REST principle called **statelessness**. In even simpler words: imagine a shopkeeper with total amnesia between customers — every single time you walk up to the counter, you have to tell them your name and what you want all over again, because they genuinely don't remember you from thirty seconds ago, even if you were just there. That's your API server. Every request must carry everything the server needs to handle it (who you are, what you want) — the server is not sitting there "remembering" that you're logged in from your last click. That's exactly why auth tokens get sent on *every* request, not just once at login (more on this in [section 5](#5-headers-metadata-about-the-requestresponse-not-the-content-itself), and in full depth in doc 09 on OAuth2/JWT) — there's no memory to rely on in between.
 
 ### What "JSON" means, since it's about to come up constantly
 
@@ -174,7 +174,7 @@ Simple version: writing the `app` object above is like writing a complete, ready
 
 Real-life example: your FastAPI code (`app = FastAPI(...)`, the routes) describes *what* should happen for each kind of request — it's pure Python, sitting on disk, not doing anything on its own. For a real browser or a real frontend to actually reach it over a network, something has to literally open a network port, listen for incoming connections, read the raw bytes of each HTTP request, and hand them to your FastAPI code to process — then take whatever your code returns and write it back out as real HTTP bytes. That "something" is `uvicorn`.
 
-Technical deep dive: `uvicorn` is a separate Python package — an **ASGI server** (ASGI is just the technical name for the standard way Python web frameworks and servers agree to talk to each other; you don't need more than that right now). You run it from a terminal, typically as `uvicorn app:app --reload`, pointing it at your file (`app.py`, say) and the variable name of your FastAPI object inside it (`app`). Once running, it genuinely opens a network port (commonly `8000`, like in section 1's raw example) and keeps running, waiting for real requests, until you stop it. This doc never actually needed `uvicorn` to produce any of its output — section 2's walkthrough covers why `TestClient` was used instead (it calls your routes directly, in-process, without needing a real open network port at all) — but in your actual job, and once you start building FastAPI's own standalone project later in this phase, `uvicorn` (or something that wraps it, like Docker eventually will) is what's actually running at all times, keeping your API reachable.
+Technical deep dive: `uvicorn` is a separate Python package — an **ASGI server** (ASGI is just the technical name for the standard way Python web frameworks and servers agree to talk to each other; you don't need more than that right now). You run it from a terminal, typically as `uvicorn app:app --reload`, pointing it at your file (`app.py`, say) and the variable name of your FastAPI object inside it (`app`). Once running, it genuinely opens a network port (commonly `8000`, like in [section 1](#1-what-an-api-call-actually-is)'s raw example) and keeps running, waiting for real requests, until you stop it. This doc never actually needed `uvicorn` to produce any of its output — [section 2](#2-the-demo-app)'s walkthrough covers why `TestClient` was used instead (it calls your routes directly, in-process, without needing a real open network port at all) — but in your actual job, and once you start building FastAPI's own standalone project later in this phase, `uvicorn` (or something that wraps it, like Docker eventually will) is what's actually running at all times, keeping your API reachable.
 
 Connecting back: so `app = FastAPI(...)` is the recipe, your route functions are the individual cooking steps, and `uvicorn` is the stove that actually plugs them into the real world of network requests. `title` on the `FastAPI(...)` call is just a label — it shows up on the auto-generated docs page FastAPI builds for you for free at `/docs` once something like `uvicorn` is actually serving the app, worth opening once you try this yourself.
 
@@ -342,7 +342,7 @@ What each part does:
 
 What each part does:
 
-- `if min_balance is not None and min_balance < 0:` and its `raise HTTPException(status_code=400, ...)` — this check exists because "show me accounts with a balance of at least -5" makes no real-world sense. It's a business rule *we* chose to enforce ourselves, which is exactly why it's a 400 and not a 422 (FastAPI's own validation had nothing to do with rejecting it; see section 4).
+- `if min_balance is not None and min_balance < 0:` and its `raise HTTPException(status_code=400, ...)` — this check exists because "show me accounts with a balance of at least -5" makes no real-world sense. It's a business rule *we* chose to enforce ourselves, which is exactly why it's a 400 and not a 422 (FastAPI's own validation had nothing to do with rejecting it; see [section 4](#4-status-codes-what-they-actually-tell-the-caller)).
 - `accounts.values()` — pulls every account out of the sticky-note board. It's worth seeing exactly what that actually gives you back, since it's not quite a plain list on its own:
 
 ```
@@ -398,7 +398,7 @@ def create_account(account: AccountIn):
 What each part does:
 
 - `status_code=201` — overrides FastAPI's default of 200 for this one route. Convention is 201 for a POST that creates something, so the frontend can tell "created" apart from "just fetched."
-- `account: AccountIn` — the request body. FastAPI reads the incoming JSON, runs it past the bouncer's checklist from above (this is exactly where the 422 in section 4 actually gets raised, before this line of code ever runs), and hands you a real Python object with real attributes (`account.holder`, `account.balance`). No manual `json.loads()` anywhere in sight.
+- `account: AccountIn` — the request body. FastAPI reads the incoming JSON, runs it past the bouncer's checklist from above (this is exactly where the 422 in [section 4](#4-status-codes-what-they-actually-tell-the-caller) actually gets raised, before this line of code ever runs), and hands you a real Python object with real attributes (`account.holder`, `account.balance`). No manual `json.loads()` anywhere in sight.
 - `global next_id` — needed because this function changes `next_id` (`next_id += 1`). Without telling Python "I mean the one outside this function," Python treats `next_id` as a brand-new local variable that belongs only to this one call — and since the very first line reads it before anything has been assigned to it, the function crashes. Checked for real, with `global next_id` removed: `UnboundLocalError: cannot access local variable 'next_id' where it is not associated with a value`. That's the same scoping rule the Python docs' `global` coverage already walked through, just showing up here inside a route.
 
 **Where does that "incoming JSON" actually come from, concretely?**
@@ -481,7 +481,7 @@ body: { id: 5, holder: 'Frontend Caller', balance: 777 }
 
 What each part does:
 
-- `method`, `headers` and `body` — the exact same three ingredients every single time, however the request happens to get sent. This call is structurally identical to what `axios.post("/accounts", {...})` does in section 7, and to what `client.post("/accounts", json={...})` did throughout this whole doc via `TestClient`.
+- `method`, `headers` and `body` — the exact same three ingredients every single time, however the request happens to get sent. This call is structurally identical to what `axios.post("/accounts", {...})` does in [section 7](#7-how-this-maps-to-your-actual-job), and to what `client.post("/accounts", json={...})` did throughout this whole doc via `TestClient`.
 - `JSON.stringify(...)` — JavaScript's equivalent of Python's `json.dumps()`: turning a real in-memory object into JSON text before it's sent. This is the client-side half of the "serialize"/"deserialize" pair discussed earlier in this section.
 
 One more option worth knowing about, without needing any of the above: FastAPI automatically builds an interactive page at `/docs` for any running app (mentioned back when `title=` was explained) — opening `http://127.0.0.1:8010/docs` in a browser while the server is running gives you a clickable "Try it out" button for every single route, where you can type in a body and fire a real request straight from the browser, no `curl` or code required. Worth opening once you have this running yourself.
@@ -503,7 +503,7 @@ What each part does:
 
 - `account_id: int, update: AccountUpdate` — same path-parameter and body-validation mechanics as `POST` above, just combined on one route: `account_id` comes from the URL, `update` comes from the JSON body (checked against the smaller `AccountUpdate` checklist).
 - `accounts[account_id]["balance"] = update.balance` — the actual "replace" is this one line: overwrite `balance` with whatever was sent, unconditionally. No counter, no `+=`, nothing that depends on how many times this has already run.
-- Why that matters — that unconditional overwrite is exactly *why* PUT is idempotent (section 3).
+- Why that matters — that unconditional overwrite is exactly *why* PUT is idempotent ([section 3](#3-http-methods-and-what-they-mean)).
 
 **Route 5 — `DELETE /accounts/{account_id}` (`delete_account`)**
 
@@ -522,7 +522,7 @@ What each part does:
 
 - `status_code=204` — again overrides the default, matching the "No Content" convention. Once something's deleted, there's nothing left to show you, so why send back a body at all?
 - `del accounts[account_id]` — plain Python dict deletion, nothing FastAPI-specific.
-- `return None` — not optional style. FastAPI won't let a 204 response carry a body at all (section 4), so returning anything with real content on a `status_code=204` route would be a framework-level error, not just an unconventional choice.
+- `return None` — not optional style. FastAPI won't let a 204 response carry a body at all ([section 4](#4-status-codes-what-they-actually-tell-the-caller)), so returning anything with real content on a `status_code=204` route would be a framework-level error, not just an unconventional choice.
 
 **Route 6 — `GET /secure-accounts` (`secure_list`)**
 
@@ -540,9 +540,9 @@ def secure_list(x_api_key: str | None = Header(default=None)):
 
 What each part does:
 
-- `Header(default=None)` — the header equivalent of `Query(default=None)` above. It pulls a value out of the request's headers instead of the query string or body, because a credential like this belongs with the "metadata about the request," not mixed into the actual data (section 5 explains why).
+- `Header(default=None)` — the header equivalent of `Query(default=None)` above. It pulls a value out of the request's headers instead of the query string or body, because a credential like this belongs with the "metadata about the request," not mixed into the actual data ([section 5](#5-headers-metadata-about-the-requestresponse-not-the-content-itself) explains why).
 - `x_api_key` — FastAPI automatically matches this Python parameter name to the real HTTP header `X-API-Key`.
-- The two `if` checks — run in that exact order (no key at all, THEN wrong key). They are the whole 401-vs-403 decision tree traced in section 4's diagram, and that order matters, not just for correctness but so a wrong-key attempt can never accidentally be mistaken for "no key presented."
+- The two `if` checks — run in that exact order (no key at all, THEN wrong key). They are the whole 401-vs-403 decision tree traced in [section 4](#4-status-codes-what-they-actually-tell-the-caller)'s diagram, and that order matters, not just for correctness but so a wrong-key attempt can never accidentally be mistaken for "no key presented."
 
 **What exactly is `x_api_key`, what header name does it come from, and what value makes each branch run? Run for real against the live server, not guessed:**
 
@@ -557,6 +557,7 @@ Three real requests against the running demo app, varying only the header, prove
 ```
 curl -i http://127.0.0.1:8011/secure-accounts
 ```
+
 ```
 HTTP/1.1 401 Unauthorized
 content-type: application/json
@@ -569,6 +570,7 @@ Here, `x_api_key` is `None` (that's exactly what `Header(default=None)` means �
 ```
 curl -i http://127.0.0.1:8011/secure-accounts -H "X-API-Key: wrong-key"
 ```
+
 ```
 HTTP/1.1 403 Forbidden
 content-type: application/json
@@ -581,6 +583,7 @@ Now `x_api_key` holds the real string `"wrong-key"` — not `None` anymore, so t
 ```
 curl -i http://127.0.0.1:8011/secure-accounts -H "X-API-Key: secret-admin-key"
 ```
+
 ```
 HTTP/1.1 200 OK
 content-type: application/json
@@ -593,6 +596,7 @@ One more real detail worth confirming rather than assuming: HTTP header *names* 
 ```
 curl -i http://127.0.0.1:8011/secure-accounts -H "x-api-key: secret-admin-key"
 ```
+
 ```
 HTTP/1.1 200 OK
 ```
@@ -613,7 +617,7 @@ What each part does:
 - No `HTTPException`, no validation — nothing deliberate about producing an error response here.
 - `1 / 0` — just raises a real Python **exception** (a `ZeroDivisionError`, specifically), exactly as it would in any ordinary script.
 - What an exception is — in plain words, Python's way of saying "something went wrong and I cannot continue running this line normally". It immediately stops whatever function it happened in and looks for some surrounding code that said "if something goes wrong here, do this instead" (that's what `try`/`except` is for, and what `raise HTTPException(...)` is actually doing deliberately everywhere else in this file).
-- Nothing here catches it — that's the entire point: showing what happens when your own code genuinely breaks and nobody wrote a `try`/`except` for it (section 4's 500), without you having to wait for a real bug in a real project to see it.
+- Nothing here catches it — that's the entire point: showing what happens when your own code genuinely breaks and nobody wrote a `try`/`except` for it ([section 4](#4-status-codes-what-they-actually-tell-the-caller)'s 500), without you having to wait for a real bug in a real project to see it.
 
 ## 3. HTTP methods and what they *mean*
 
@@ -891,7 +895,7 @@ accounts/the database doesn't get a chance to run in the first place.
 status: 500
 body (raw): Internal Server Error
 ```
-The route does `return 1 / 0`, a plain Python `ZeroDivisionError` (an exception — see section 2's `/boom` explanation for what that word means). Nothing in the route catches it, so FastAPI's default behavior is to turn *any* unhandled exception into a generic 500 with no detail about what actually broke. That's deliberate, and worth understanding why: a **stack trace** is the detailed, line-by-line record of exactly what your code was doing when it crashed — which file, which function, which variables. That's incredibly useful to *you* while debugging, but genuinely dangerous to show a stranger on the internet, since it can reveal your file structure, library versions, or even snippets of your own logic — information an attacker could use. That's called an **information-disclosure risk**: leaking information you didn't mean to, just by being too helpful in an error message. So FastAPI deliberately hides all of that from the client and shows a plain "Internal Server Error" instead — while still keeping the real exception and full traceback logged on the server itself, where only you (not the public internet) can see it, for you to actually debug.
+The route does `return 1 / 0`, a plain Python `ZeroDivisionError` (an exception — see [section 2](#2-the-demo-app)'s `/boom` explanation for what that word means). Nothing in the route catches it, so FastAPI's default behavior is to turn *any* unhandled exception into a generic 500 with no detail about what actually broke. That's deliberate, and worth understanding why: a **stack trace** is the detailed, line-by-line record of exactly what your code was doing when it crashed — which file, which function, which variables. That's incredibly useful to *you* while debugging, but genuinely dangerous to show a stranger on the internet, since it can reveal your file structure, library versions, or even snippets of your own logic — information an attacker could use. That's called an **information-disclosure risk**: leaking information you didn't mean to, just by being too helpful in an error message. So FastAPI deliberately hides all of that from the client and shows a plain "Internal Server Error" instead — while still keeping the real exception and full traceback logged on the server itself, where only you (not the public internet) can see it, for you to actually debug.
 
 A note on how this specific example was captured: by default, FastAPI's `TestClient` re-raises the exception in the test process itself, rather than quietly turning it into a 500 — useful when you're writing pytest tests and want a failure to show you the real traceback immediately. To see the *actual* HTTP-level 500 a real browser would get instead, the client here was built with `TestClient(app, raise_server_exceptions=False)` (see the methodology section at the end of this doc for the full detail on this). Doc 10 (middleware) and later docs cover writing custom exception handlers so a 500 can return a consistent JSON error shape instead of this plain-text default.
 
@@ -915,7 +919,7 @@ Why headers and not query params or body for things like this? Because headers a
 - **Resources are nouns, identified by URLs.** `/accounts` is the collection, `/accounts/1` is one specific account. The *method* (GET/POST/PUT/DELETE) carries the verb, not the URL. A URL like `/getAccount?id=1` or `/deleteAccount` is the anti-pattern — if you ever see that in older code, that's **RPC-style** thinking leaking into what's supposed to be REST. In plain words: RPC ("Remote Procedure Call") is an older style where a URL is basically just the *name of a function* you're calling remotely ("get-account", "delete-account") — the verb lives in the URL itself, and every URL is its own one-off action. REST deliberately moves the verb into the HTTP method instead, so the URL only ever has to name *what thing* you mean (`/accounts/1`), not *what you're doing to it* — that's what makes `GET /accounts/1` and `DELETE /accounts/1` reuse the exact same URL instead of needing two different ones.
 - **Uniform interface.** Every resource in this API is manipulated with the same five verbs. You don't invent `/accounts/1/remove` when DELETE `/accounts/1` already means that.
 - **Representations, not the resource itself.** The client never gets the actual Python dict from the server's memory — it gets a JSON *representation* of it. This is why the response for `GET /accounts/1` and the internal `accounts[1]` dict happen to look identical here (we didn't bother hiding any fields in this toy example), but in a real API you'll often return a different shape than what's stored (e.g., never return a password hash even though it's a real column).
-- **Statelessness** (section 1) — nothing here depends on "the previous request." Each call to `/accounts/1` carries everything needed to answer it.
+- **Statelessness** ([section 1](#1-what-an-api-call-actually-is)) — nothing here depends on "the previous request." Each call to `/accounts/1` carries everything needed to answer it.
 
 What this demo does *not* yet show, on purpose, because they need their own docs — explained briefly here just so the words aren't a total mystery when you hear them:
 - **Pagination** — when `/accounts` has 2 rows, returning all of them is fine; when it has 2 million, you'd never return them all in one response. Pagination means returning a small page at a time (e.g. "give me rows 1-50"), with some way to ask for the next page.
@@ -949,11 +953,11 @@ These are the kind of questions this topic actually draws in an interview — co
 
 ## Practice questions
 
-Attempt these yourself first — copy the demo app from section 2 into your own file, extend it, run it for real, and see what happens before checking anything. Then share your code and real output for a check.
+Attempt these yourself first — copy the demo app from [section 2](#2-the-demo-app) into your own file, extend it, run it for real, and see what happens before checking anything. Then share your code and real output for a check.
 
 1. **Predict, then verify.** Add a new endpoint, `PATCH /accounts/{account_id}/holder`, that updates only the `holder` name on an existing account (leave `balance` untouched). Before you write a single line, answer: should this be idempotent? Is it safe? Write it, run it twice with the same body, and confirm your prediction against the real output.
 
-2. **Add a validation rule and trigger the real error.** Right now `AccountIn` accepts a negative `balance` on `POST /accounts` with no complaint. Add a Pydantic validator (or a field constraint) so creating an account with a negative balance fails — then actually create one with `balance: -50` and capture the real error response. Is it a 400 or a 422? Why does it come out that way given what section 4 explained about where each one originates?
+2. **Add a validation rule and trigger the real error.** Right now `AccountIn` accepts a negative `balance` on `POST /accounts` with no complaint. Add a Pydantic validator (or a field constraint) so creating an account with a negative balance fails — then actually create one with `balance: -50` and capture the real error response. Is it a 400 or a 422? Why does it come out that way given what [section 4](#4-status-codes-what-they-actually-tell-the-caller) explained about where each one originates?
 
 3. **Confirm 404 is consistent.** `GET /accounts/999` and `DELETE /accounts/999` should both 404 for the same reason. Run both for real against an account id that was never created, and explain in your own words why the delete route has to check for existence even though "deleting something that's already gone" is supposed to be harmless (idempotent) — what would go wrong if `delete_account()` skipped that check and just did `del accounts[account_id]` unconditionally?
 
@@ -973,9 +977,9 @@ cd /d "D:\interview prep\fast_api"
 ```
 pip install fastapi uvicorn
 ```
-`uvicorn` is the "stove" explained in section 2 — the thing that actually runs a FastAPI app as a real, reachable server. This install only needs to happen once.
+`uvicorn` is the "stove" explained in [section 2](#2-the-demo-app) — the thing that actually runs a FastAPI app as a real, reachable server. This install only needs to happen once.
 
-**3. Create a file with the demo app code**, e.g. `demo.py`, in that same folder — copy in the code from section 2 of this doc, then make whatever change the practice question asks for (a new endpoint, a validation rule, etc.).
+**3. Create a file with the demo app code**, e.g. `demo.py`, in that same folder — copy in the code from [section 2](#2-the-demo-app) of this doc, then make whatever change the practice question asks for (a new endpoint, a validation rule, etc.).
 
 **4. Two different ways to actually run it and see real output — pick whichever fits the question:**
 
@@ -1024,7 +1028,7 @@ Here's exactly what was done, in order, with the real commands, so this isn't ju
    This confirms FastAPI and Pydantic are installed on the cloud server (a separate computer in the cloud that I run on — not your laptop) before writing anything that depends on them. Output was `0.143.0 2.13.3`.
 
 2. **Wrote the demo app itself.**
-   A file was created with the actual FastAPI code — the `app = FastAPI(...)`, the `accounts` dict, the two Pydantic models, and all 7 routes (the exact code shown in section 2 above).
+   A file was created with the actual FastAPI code — the `app = FastAPI(...)`, the `accounts` dict, the two Pydantic models, and all 7 routes (the exact code shown in [section 2](#2-the-demo-app) above).
 
 3. **Added a block at the bottom of that same file that drives it.**
    Inside `if __name__ == "__main__":` (meaning: this block only runs when you execute the file directly, not when something else imports it), the following was written:

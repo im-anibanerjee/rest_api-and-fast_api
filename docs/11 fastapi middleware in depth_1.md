@@ -1,6 +1,6 @@
 # 11 — Middleware in Depth, part 1 of 2: writing your own middleware (FastAPI)
 
-This doc is split into two files so each one stays easy to read. **This part (1 of 2)** covers what middleware is and how to write your own: the decorator style, the class style, the order several middlewares run in, stopping a request early, passing data to a route, and what middleware sees when something goes wrong (sections 1–6). **Part 2**, `11 fastapi middleware in depth_2.md`, covers the built-in middleware (CORS, GZip, TrustedHost, HTTPSRedirect), pure ASGI middleware, choosing between middleware and a dependency (sections 7–10), and the follow-up, interview and practice questions for the whole of doc 11.
+This doc is split into two files so each one stays easy to read. **This part (1 of 2)** covers what middleware is and how to write your own: the decorator style, the class style, the order several middlewares run in, stopping a request early, passing data to a route, and what middleware sees when something goes wrong (sections [1](#1-what-middleware-actually-is)–[6](#6-what-middleware-sees-when-something-goes-wrong)). **Part 2**, `11 fastapi middleware in depth_2.md`, covers the built-in middleware (CORS, GZip, TrustedHost, HTTPSRedirect), pure ASGI middleware, choosing between middleware and a dependency (sections [7](11%20fastapi%20middleware%20in%20depth_2.md#7-built-in-middleware-cors-the-one-your-react-frontend-needs)–[10](11%20fastapi%20middleware%20in%20depth_2.md#10-middleware-or-dependency-choosing-the-right-tool)), and the follow-up, interview and practice questions for the whole of doc 11.
 
 This is doc 11. Doc 08 used one piece of middleware, `RequestTimingMiddleware`, as one of three topics in a single doc. This doc gives middleware its own full treatment: the two ways to write it, the order several of them run in, stopping a request before it ever reaches a route, passing information from middleware to a route, what middleware sees when something breaks, the built-in middleware you'll actually use at work (CORS above all, since your frontend is React — part 2), and the "pure ASGI" kind that sits underneath all of it.
 
@@ -24,9 +24,9 @@ Anything that has to happen for every request, the same way, no matter which rou
 
 - logging every request and timing how long it took (doc 08's `RequestTimingMiddleware`)
 - giving every request a unique id, so one user's problem can be found in the logs
-- **CORS**, which your React frontend needs before the browser will let it read your API's answers (section 7, in part 2)
-- compressing big responses (GZip), rejecting requests sent to the wrong host name, forcing HTTPS (section 8, in part 2)
-- switching the whole API into "maintenance mode" in one place (section 5)
+- **CORS**, which your React frontend needs before the browser will let it read your API's answers ([section 7](11%20fastapi%20middleware%20in%20depth_2.md#7-built-in-middleware-cors-the-one-your-react-frontend-needs), in part 2)
+- compressing big responses (GZip), rejecting requests sent to the wrong host name, forcing HTTPS ([section 8](11%20fastapi%20middleware%20in%20depth_2.md#8-built-in-middleware-gzip-trustedhost-httpsredirect), in part 2)
+- switching the whole API into "maintenance mode" in one place ([section 5](#5-stopping-a-request-early-and-passing-data-to-the-route))
 
 ### Technical deep dive
 
@@ -52,7 +52,7 @@ How it compares with the two other "run extra code" tools this series has used:
 | Can change the response | yes, on the way out | no (it feeds the route instead) | yes, it builds the response |
 | Typical job | logging, timing, request ids, CORS, compression | auth for certain routes, a database session, pagination | turning an error into a clean HTTP response |
 
-Section 10 (in part 2) proves the "every request vs only declared routes" difference with real output.
+[Section 10](11%20fastapi%20middleware%20in%20depth_2.md#10-middleware-or-dependency-choosing-the-right-tool) (in part 2) proves the "every request vs only declared routes" difference with real output.
 
 ### Connecting back
 
@@ -156,7 +156,7 @@ What the output shows:
 
 ### Simple version
 
-The same middleware can also be written as a class. The class style is useful when one middleware needs settings (a name, a limit, a list of allowed values), or when you want to reuse it in more than one app. You put the work in a method called `dispatch`, which looks exactly like the function from section 2.
+The same middleware can also be written as a class. The class style is useful when one middleware needs settings (a name, a limit, a list of allowed values), or when you want to reuse it in more than one app. You put the work in a method called `dispatch`, which looks exactly like the function from [section 2](#2-the-short-way-appmiddlewarehttp).
 
 ### Real-life example
 
@@ -218,14 +218,14 @@ What each part does:
 - `class TagMiddleware(BaseHTTPMiddleware):` — your middleware is a subclass; you only write the parts that differ.
 - `def __init__(self, app, name: str):` — the first argument is always `app` (the rest of the app this middleware wraps). Anything after it is your own setting; here, `name`.
 - `super().__init__(app)` — lets `BaseHTTPMiddleware` do its own setup with `app`.
-- `async def dispatch(self, request, call_next):` — the actual work, exactly like the function in section 2. `self.name` gives this copy its own setting.
+- `async def dispatch(self, request, call_next):` — the actual work, exactly like the function in [section 2](#2-the-short-way-appmiddlewarehttp). `self.name` gives this copy its own setting.
 - `app.add_middleware(TagMiddleware, name="A")` — you pass the **class itself**, not an object, followed by its settings. FastAPI builds the object for you when the app starts.
 
-The output of this exact file is in section 4, because it's also the proof of how ordering works.
+The output of this exact file is in [section 4](#4-more-than-one-middleware-the-order-they-run-in), because it's also the proof of how ordering works.
 
 ### Connecting back
 
-`TagMiddleware` is the training manual; `name="A"`, `"B"`, `"C"` are three guards hired from it with different instructions. The `@app.middleware("http")` function from section 2 is a shortcut that does the same job when you only ever need one guard with no settings.
+`TagMiddleware` is the training manual; `name="A"`, `"B"`, `"C"` are three guards hired from it with different instructions. The `@app.middleware("http")` function from [section 2](#2-the-short-way-appmiddlewarehttp) is a shortcut that does the same job when you only ever need one guard with no settings.
 
 ---
 
@@ -241,11 +241,11 @@ A building with three checkpoints: the gate at the street, the lobby desk, and t
 
 ### Real-world use case
 
-Order matters in real apps. A request-id middleware should usually be the outermost, so every other middleware's log lines can use the id. CORS needs to be outside anything that might reject a request early, so even error responses carry the CORS headers a browser needs to read them (CORS itself is section 7, in part 2).
+Order matters in real apps. A request-id middleware should usually be the outermost, so every other middleware's log lines can use the id. CORS needs to be outside anything that might reject a request early, so even error responses carry the CORS headers a browser needs to read them (CORS itself is [section 7](11%20fastapi%20middleware%20in%20depth_2.md#7-built-in-middleware-cors-the-one-your-react-frontend-needs), in part 2).
 
 ### Technical deep dive — proven for real
 
-**1. The real output of section 3's file (A added first, then B, then C)**
+**1. The real output of [section 3](#3-the-class-way-basehttpmiddleware-with-its-own-settings)'s file (A added first, then B, then C)**
 
 ```
 C: before
@@ -268,7 +268,7 @@ What the output shows:
 
 **2. `@app.middleware` counts as "adding" too**
 
-The decorator from section 2 is just another way of adding middleware, so the same rule applies to it: a decorated middleware written *lower down* in the file was added *later*, so it's *further out*. Section 5's real output shows this rule having a real, visible effect.
+The decorator from [section 2](#2-the-short-way-appmiddlewarehttp) is just another way of adding middleware, so the same rule applies to it: a decorated middleware written *lower down* in the file was added *later*, so it's *further out*. [Section 5](#5-stopping-a-request-early-and-passing-data-to-the-route)'s real output shows this rule having a real, visible effect.
 
 ### Connecting back
 
@@ -378,7 +378,7 @@ What the output shows:
 - Normal request — the id the route printed (`fc02d4d1`) is the same id that came back in the response header. Middleware and route shared it through `request.state`.
 - Maintenance — `503`, and the route's `print` line never appeared: the route really didn't run.
 - `/health` during maintenance — still `200`, because the gate lets that one path through.
-- **Why the `503` still has an `X-Request-ID` header** — this is section 4's ordering rule in action. `request_id` is written *below* `maintenance_gate` in the file, so it was added later, so it's the *outer* layer. It ran first, gave the request an id, then called `call_next` — and *inside* that, the gate refused the request. On the way back out, `request_id` still added its header to the gate's `503`. If the two were written the other way round, the refused request would come back with no id at all.
+- **Why the `503` still has an `X-Request-ID` header** — this is [section 4](#4-more-than-one-middleware-the-order-they-run-in)'s ordering rule in action. `request_id` is written *below* `maintenance_gate` in the file, so it was added later, so it's the *outer* layer. It ran first, gave the request an id, then called `call_next` — and *inside* that, the gate refused the request. On the way back out, `request_id` still added its header to the gate's `503`. If the two were written the other way round, the refused request would come back with no id at all.
 
 ### Connecting back
 
@@ -467,7 +467,7 @@ client got: 500 Internal Server Error
 What the output shows:
 
 - `/missing` — the middleware's "after" line ran, with a normal response of status `404`. The `HTTPException` had already been turned into a response by FastAPI's exception handling, which sits *inside* your middleware.
-- `/boom` — the "after" line never ran. `call_next` raised `ZeroDivisionError` straight into the middleware. Without this `try`/`except`, a middleware like section 2's would simply have been skipped on the way out.
+- `/boom` — the "after" line never ran. `call_next` raised `ZeroDivisionError` straight into the middleware. Without this `try`/`except`, a middleware like [section 2](#2-the-short-way-appmiddlewarehttp)'s would simply have been skipped on the way out.
 - `500 Internal Server Error` — produced by Starlette's own server-error handling, which sits *outside* every middleware you add, as the very last safety net.
 
 ### Connecting back
@@ -476,4 +476,4 @@ A deliberate `HTTPException` is the visitor leaving normally through the lobby; 
 
 ---
 
-*Continued in part 2, `11 fastapi middleware in depth_2.md`: section 7 (CORS) onward, plus the follow-up, interview and practice questions for all of doc 11.*
+*Continued in part 2, `11 fastapi middleware in depth_2.md`: [section 7](11%20fastapi%20middleware%20in%20depth_2.md#7-built-in-middleware-cors-the-one-your-react-frontend-needs) (CORS) onward, plus the follow-up, interview and practice questions for all of doc 11.*

@@ -1,6 +1,6 @@
 # 05 — Alembic Migrations, part 2 of 2: real migrations, a real schema change, and the rename gotcha (FastAPI)
 
-This is part 2 of doc 05. **Part 1**, `05 fastapi alembic migrations_1.md`, covers where Alembic fits next to FastAPI and SQLAlchemy, the problem `create_all` doesn't solve (section 1), and setting Alembic up against this app (section 2, with its follow-up questions). This part picks up at section 3 — the section numbers carry on from part 1 — and ends with the interview and practice questions for the whole of doc 05.
+This is part 2 of doc 05. **Part 1**, `05 fastapi alembic migrations_1.md`, covers where Alembic fits next to FastAPI and SQLAlchemy, the problem `create_all` doesn't solve ([section 1](05%20fastapi%20alembic%20migrations_1.md#1-the-problem-create_all-doesnt-solve)), and setting Alembic up against this app ([section 2](05%20fastapi%20alembic%20migrations_1.md#2-setting-alembic-up-against-this-app), with its follow-up questions). This part picks up at [section 3](#3-generating-and-applying-the-first-real-migration) — the section numbers carry on from part 1 — and ends with the interview and practice questions for the whole of doc 05.
 
 Everything below was run for real, against a real PostgreSQL database, using Alembic's actual command-line tool — every migration shown was actually generated, actually applied, and actually reversed, with the real table structure and real row data checked directly in `psql` before and after each step.
 
@@ -9,7 +9,7 @@ Everything below was run for real, against a real PostgreSQL database, using Ale
 ## 3. Generating and applying the first real migration
 
 ### Simple version
-`alembic revision --autogenerate -m "some description"` is the actual command that does the comparison described in section 2 (in part 1): it looks at your SQLAlchemy models, looks at the real database, and writes a new migration file containing its best guess at the `upgrade()`/`downgrade()` code needed to make the database match the models.
+`alembic revision --autogenerate -m "some description"` is the actual command that does the comparison described in [section 2](05%20fastapi%20alembic%20migrations_1.md#2-setting-alembic-up-against-this-app) (in part 1): it looks at your SQLAlchemy models, looks at the real database, and writes a new migration file containing its best guess at the `upgrade()`/`downgrade()` code needed to make the database match the models.
 
 ### Real-world use case
 With no tables in the database yet and the `Account` model already defining `id`, `holder`, and `balance`, running `alembic revision --autogenerate -m "create accounts table"` produced this real output:
@@ -70,7 +70,7 @@ What each part does:
 
 - `revision` — this migration file's own permanent ID.
 - `down_revision` — the ID of the migration that has to be applied *immediately before this one*. `None` here means "this is the very first migration, nothing comes before it."
-- The same two fields in this app's own real run (not the separate illustrative one above) — the first migration's `revision` is `ad74f6e82597`, the same ID already shown generated above and confirmed in `alembic_version` below. The second migration generated later in this doc (section 4's `account_type` one) has its own `revision`, `5a459da3ef8a`, with `down_revision` set to `'ad74f6e82597'`.
+- The same two fields in this app's own real run (not the separate illustrative one above) — the first migration's `revision` is `ad74f6e82597`, the same ID already shown generated above and confirmed in `alembic_version` below. The second migration generated later in this doc ([section 4](#4-a-real-schema-change-adding-a-column-with-existing-data-already-in-the-table)'s `account_type` one) has its own `revision`, `5a459da3ef8a`, with `down_revision` set to `'ad74f6e82597'`.
 - Proof of that link — this app's own real downgrade log further down already proves it directly: `Running downgrade 5a459da3ef8a -> ad74f6e82597` is Alembic literally reading that migration's own `down_revision` field and walking back along it.
 
 Chain enough migrations together this way and you get exactly what a linked list is: each file points at the one before it via `down_revision`, so Alembic can always work out the one correct order to apply them in, no matter how many exist, just by following that chain from `None` forward. `alembic history` (used in the practice questions below) is simply Alembic printing that chain out for you to read.
@@ -239,7 +239,7 @@ This was verified for real too — with the `lifespan` function removed entirely
 200 {'id': 1, 'holder': 'Ravi Kumar', 'balance': 5000.0}
 ```
 
-This is a genuine, deliberate split of responsibility worth stating plainly: **the app's job is to read and write rows; Alembic's job is to own the shape of the table.** Mixing those two back together (for instance, leaving `create_all` in alongside Alembic "just in case") reintroduces exactly the silent-no-op problem from section 1, since `create_all` would just keep seeing a table that already exists and doing nothing — it stops being a useful safety net once Alembic is managing changes.
+This is a genuine, deliberate split of responsibility worth stating plainly: **the app's job is to read and write rows; Alembic's job is to own the shape of the table.** Mixing those two back together (for instance, leaving `create_all` in alongside Alembic "just in case") reintroduces exactly the silent-no-op problem from [section 1](05%20fastapi%20alembic%20migrations_1.md#1-the-problem-create_all-doesnt-solve), since `create_all` would just keep seeing a table that already exists and doing nothing — it stops being a useful safety net once Alembic is managing changes.
 
 ---
 
@@ -281,7 +281,7 @@ alembic downgrade -1
 
 ## How the output in this doc was actually captured
 
-Every migration shown above was actually generated with `alembic revision --autogenerate`, actually applied with `alembic upgrade head` against a real running PostgreSQL 16 database, and actually reversed with `alembic downgrade` — nothing here is a predicted or hand-written example of what Alembic "would" output. Every table structure and every row of data shown was checked directly with `psql` (`\d accounts`, `select * from accounts`), completely outside of FastAPI and SQLAlchemy, specifically so the proof doesn't depend on trusting the ORM's own view of its own changes. The `create_all` limitation in section 1, and the two different real outcomes of the rename gotcha in section 5 (hard failure vs. silent data loss), were both reproduced live rather than asserted from documentation or general knowledge.
+Every migration shown above was actually generated with `alembic revision --autogenerate`, actually applied with `alembic upgrade head` against a real running PostgreSQL 16 database, and actually reversed with `alembic downgrade` — nothing here is a predicted or hand-written example of what Alembic "would" output. Every table structure and every row of data shown was checked directly with `psql` (`\d accounts`, `select * from accounts`), completely outside of FastAPI and SQLAlchemy, specifically so the proof doesn't depend on trusting the ORM's own view of its own changes. The `create_all` limitation in [section 1](05%20fastapi%20alembic%20migrations_1.md#1-the-problem-create_all-doesnt-solve), and the two different real outcomes of the rename gotcha in [section 5](#5-the-real-gotcha-autogenerate-doesnt-understand-rename-and-it-can-go-two-different-ways) (hard failure vs. silent data loss), were both reproduced live rather than asserted from documentation or general knowledge.
 
 ---
 

@@ -1,6 +1,6 @@
 # 10 — Testing with pytest & pydantic-settings, part 2 of 5: what a test is, settings from zero, and import order (FastAPI)
 
-This is part 2 of doc 10, which has 5 parts. This part covers what a test is and what pytest does (section 2), environment variables, `.env` and `pydantic-settings` from zero (section 3), and why the environment is set before importing (section 4). The section numbers carry on from the earlier parts. **Part 1**, `10 fastapi testing with pytest and pydantic-settings_1.md`: what doc 10 adds, the folder after doc 10, every new or changed file in full with line numbers, and the whole suite run (section 1). **Part 3**, `10 fastapi testing with pytest and pydantic-settings_3.md`: fixtures and `conftest.py` from zero (section 5), event loops, the connection pool and `NullPool` (section 6), and cleaning the database with `TRUNCATE` (section 7). **Part 4**, `10 fastapi testing with pytest and pydantic-settings_4.md`: one test followed fixture by fixture and SQL by SQL (section 8), and why `dependency_overrides` must be cleared (section 9). **Part 5**, `10 fastapi testing with pytest and pydantic-settings_5.md`: the doc's original sections, now numbered 10–15, and the interview and practice questions for the whole of doc 10.
+This is part 2 of doc 10, which has 5 parts. This part covers what a test is and what pytest does ([section 2](#2-what-a-test-is-and-what-pytest-does-when-you-run-it)), environment variables, `.env` and `pydantic-settings` from zero ([section 3](#3-settings-from-zero-environment-variables-the-env-file-and-pydantic-settings)), and why the environment is set before importing ([section 4](#4-why-conftestpy-sets-the-environment-before-it-imports-anything)). The section numbers carry on from the earlier parts. **Part 1**, `10 fastapi testing with pytest and pydantic-settings_1.md`: what doc 10 adds, the folder after doc 10, every new or changed file in full with line numbers, and the whole suite run ([section 1](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_1.md#1-what-doc-10-adds-and-where-it-lives-the-folder-after-doc-10)). **Part 3**, `10 fastapi testing with pytest and pydantic-settings_3.md`: fixtures and `conftest.py` from zero ([section 5](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_3.md#5-fixtures-and-conftestpy-from-zero)), event loops, the connection pool and `NullPool` ([section 6](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_3.md#6-event-loops-the-connection-pool-and-why-tests-use-nullpool)), and cleaning the database with `TRUNCATE` ([section 7](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_3.md#7-a-clean-database-for-every-test-delete-vs-truncate-restart-identity-and-cascade)). **Part 4**, `10 fastapi testing with pytest and pydantic-settings_4.md`: one test followed fixture by fixture and SQL by SQL ([section 8](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_4.md#8-one-test-from-start-to-finish-every-fixture-request-and-sql-statement)), and why `dependency_overrides` must be cleared ([section 9](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_4.md#9-dependency_overrides-must-be-undone-after-each-test)). **Part 5**, `10 fastapi testing with pytest and pydantic-settings_5.md`: the doc's original sections, now numbered 10–15, and the interview and practice questions for the whole of doc 10.
 
 Everything below was run for real, with FastAPI `0.165.0`, pytest `9.1.1`, pydantic-settings `2.16.3` and PostgreSQL 16. Every printed line shown is the genuine output.
 
@@ -107,10 +107,10 @@ $ pytest demos/test_first_steps.py -q
 
 - **The top row is what pytest does, left to right, in order.** Each box is one step; the arrows say "then".
 - **Box 1 (blue)** — the first thing pytest reads is `pytest.ini`. The two lines inside are the real file's settings.
-- **Box 2 (purple)** — then it loads `tests/conftest.py` on its own (nobody imports it). That's where the environment is set and the fixtures are defined (sections 4 and 5).
+- **Box 2 (purple)** — then it loads `tests/conftest.py` on its own (nobody imports it). That's where the environment is set and the fixtures are defined (sections [4](#4-why-conftestpy-sets-the-environment-before-it-imports-anything) and [5](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_3.md#5-fixtures-and-conftestpy-from-zero)).
 - **Box 3 (amber)** — collecting: it looks through the files and picks out the tests by their names. In this app that gives 10.
 - **Box 4 (green)** — for each test, one at a time: build what the test asked for (its fixtures), call the function, clean up.
-- **The bottom row is the three possible results** for one test, with the letter `-q` prints for each. FAILED means an `assert` was false *inside* the test. ERROR means something went wrong *around* the test, in a fixture — section 6 shows a real run where all four tests ended in ERROR because of the database connection, not because of any `assert`.
+- **The bottom row is the three possible results** for one test, with the letter `-q` prints for each. FAILED means an `assert` was false *inside* the test. ERROR means something went wrong *around* the test, in a fixture — [section 6](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_3.md#6-event-loops-the-connection-pool-and-why-tests-use-nullpool) shows a real run where all four tests ended in ERROR because of the database connection, not because of any `assert`.
 
 **2. How pytest picks out the tests.** `--collect-only` lists what it would run, without running anything:
 
@@ -142,7 +142,7 @@ tests/conftest.py:14: in <module>
 E   ModuleNotFoundError: No module named 'app'
 ```
 
-pytest couldn't even load `conftest.py`, because line 14 (`from app.dependencies import engine`) failed. With `pythonpath = .` back in `pytest.ini`, the same command collects and runs all 10 tests (section 1). (`python -m pytest` also works without it, because `python -m` adds the current folder to the import places itself — but plain `pytest` doesn't.)
+pytest couldn't even load `conftest.py`, because line 14 (`from app.dependencies import engine`) failed. With `pythonpath = .` back in `pytest.ini`, the same command collects and runs all 10 tests ([section 1](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_1.md#1-what-doc-10-adds-and-where-it-lives-the-folder-after-doc-10)). (`python -m pytest` also works without it, because `python -m` adds the current folder to the import places itself — but plain `pytest` doesn't.)
 
 ### Connecting back
 
@@ -383,7 +383,7 @@ TESTING=off    -> False
 
 - **The factory default** is the `= ...` on each line of `config.py`; **the saved favourite** is the `.env` file (step 2); **whoever holds the remote** is the environment variable (step 3), which beat both; **"loud-ish" refused** is `TESTING=maybe` failing in piece 4.
 - **Same code in different places** is piece 3: the same script, two different keys, chosen from outside.
-- Section 10 is the original explanation of `config.py`, and section 11 the original fail-fast proof.
+- [Section 10](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_5.md#10-centralizing-config-pydantic-settings) is the original explanation of `config.py`, and [section 11](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_5.md#11-pydantic-settings-validates-and-fails-fast-on-bad-input) the original fail-fast proof.
 
 ---
 
@@ -504,8 +504,8 @@ One test ran, it passed — and the three accounts were gone, because `_clean_db
 ### Connecting back
 
 - **The boarding pass printed at check-in** is `settings = Settings()` running at import; **changing your seat after printing** is the too-late script; **choosing the seat before printing** is `conftest.py` lines 3–6.
-- Section 10's "Connecting back" says the same thing in one paragraph; this section shows it happening.
+- [Section 10](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_5.md#10-centralizing-config-pydantic-settings)'s "Connecting back" says the same thing in one paragraph; this section shows it happening.
 
 ---
 
-*Continued in part 3, `10 fastapi testing with pytest and pydantic-settings_3.md`: fixtures and `conftest.py` from zero (section 5), event loops, the connection pool and `NullPool` (section 6), and cleaning the database with `TRUNCATE` (section 7).*
+*Continued in part 3, `10 fastapi testing with pytest and pydantic-settings_3.md`: fixtures and `conftest.py` from zero ([section 5](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_3.md#5-fixtures-and-conftestpy-from-zero)), event loops, the connection pool and `NullPool` ([section 6](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_3.md#6-event-loops-the-connection-pool-and-why-tests-use-nullpool)), and cleaning the database with `TRUNCATE` ([section 7](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_3.md#7-a-clean-database-for-every-test-delete-vs-truncate-restart-identity-and-cascade)).*

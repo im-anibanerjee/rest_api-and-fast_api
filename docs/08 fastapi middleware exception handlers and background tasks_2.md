@@ -1,6 +1,6 @@
 # 08 — Middleware, Exception Handlers & Background Tasks, part 2 of 2: the exception's message, jobs vs middleware, and the original deep dive (FastAPI)
 
-This is part 2 of doc 08. **Part 1**, `08 fastapi middleware exception handlers and background tasks_1.md`, covers what doc 08 adds and the folder after it, "framework-agnostic", and how an exception handler is registered and used (sections 1–3). This part picks up at section 4 — the section numbers carry on from part 1 — and ends with the interview and practice questions for the whole of doc 08.
+This is part 2 of doc 08. **Part 1**, `08 fastapi middleware exception handlers and background tasks_1.md`, covers what doc 08 adds and the folder after it, "framework-agnostic", and how an exception handler is registered and used (sections [1](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_1.md#1-what-doc-08-adds-and-where-it-lives-the-folder-after-doc-08)–[3](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_1.md#3-how-the-exception-handler-is-registered-and-how-it-turns-the-exception-into-an-http-response)). This part picks up at [section 4](#4-why-super__init__-and-why-its-message-isnt-in-the-json) — the section numbers carry on from part 1 — and ends with the interview and practice questions for the whole of doc 08.
 
 Everything below was run for real, with FastAPI `0.165.0` and Starlette, against a real PostgreSQL database. Every printed line and every response shown is the genuine output.
 
@@ -217,8 +217,8 @@ With no row in the table, nothing turns the error into a nice response: the clie
 
 They all run "outside" your route's main code, which is why they get mixed up, but they're triggered by different things:
 
-- **Middleware** (section 8) runs **around every request**: once before the route, once after. No request, no middleware. Example: the request timer.
-- **A background task** (section 9) runs **once, after one particular response has been sent**, because that route asked for it with `background_tasks.add_task(...)`. Example: the audit log after a transfer. **The audit log is a background task, not middleware**: it's queued by one route for one request, and it doesn't wrap anything.
+- **Middleware** ([section 8](#8-middleware-code-that-runs-around-every-request-not-just-some)) runs **around every request**: once before the route, once after. No request, no middleware. Example: the request timer.
+- **A background task** ([section 9](#9-background-tasks-work-that-happens-after-the-response-is-already-gone)) runs **once, after one particular response has been sent**, because that route asked for it with `background_tasks.add_task(...)`. Example: the audit log after a transfer. **The audit log is a background task, not middleware**: it's queued by one route for one request, and it doesn't wrap anything.
 - **A scheduled job** runs **on a clock** — every hour, every day at 6 a.m. — whether or not anyone sends a request. Example: "every hour, fetch today's USD→INR rate from a website and save it". **That is neither middleware nor a background task.** It's a scheduled (or periodic) job.
 
 Where a scheduled job lives, in a FastAPI project:
@@ -389,8 +389,8 @@ What it shows:
 | What starts it | every incoming request | one route calling `background_tasks.add_task(...)` | a clock / timer |
 | How often | twice per request (before and after) | once, for that one request | every N minutes, or at set times |
 | Runs with no requests? | no | no | yes |
-| Can change the response? | yes (section 8's middleware adds two headers) | no — the response has already gone | no — there's no response |
-| In this series | `RequestTimingMiddleware` (section 8), doc 11 | `write_audit_log` (section 9) | `refresh_rate_every` (piece 1) |
+| Can change the response? | yes ([section 8](#8-middleware-code-that-runs-around-every-request-not-just-some)'s middleware adds two headers) | no — the response has already gone | no — there's no response |
+| In this series | `RequestTimingMiddleware` ([section 8](#8-middleware-code-that-runs-around-every-request-not-just-some)), doc 11 | `write_audit_log` ([section 9](#9-background-tasks-work-that-happens-after-the-response-is-already-gone)) | `refresh_rate_every` (piece 1) |
 | Typical tools | `app.add_middleware`, `@app.middleware("http")` | `BackgroundTasks` | `lifespan` + `asyncio`, APScheduler, `cron`, Celery beat, cloud schedulers |
 
 What each part does:
@@ -402,7 +402,7 @@ What each part does:
 ### Connecting back
 
 - **The door counter** is the middleware lines at 4.6s; **filing the receipt after the customer left** is the background task line at 4.6s; **phoning the supplier every morning** is the job lines at 0.1s, 2.1s, 4.1s and 6.1s.
-- So the audit log in section 9 is a background task, and "fetch the USD→INR rate on a schedule" is a scheduled job — neither of them is middleware.
+- So the audit log in [section 9](#9-background-tasks-work-that-happens-after-the-response-is-already-gone) is a background task, and "fetch the USD→INR rate on a schedule" is a scheduled job — neither of them is middleware.
 
 ---
 
@@ -512,14 +512,14 @@ What each part does:
 
 - `class InsufficientFundsError(Exception):` — a plain Python exception, with no FastAPI import anywhere in it (its docstring explains why that's on purpose).
 - `self.account_id`, `self.requested`, `self.available` — saved on the exception so whoever catches it can read the details back.
-- `super().__init__(f"...")` — gives the exception its normal text message, the one you'd see in a traceback (section 4 shows what happens without it, and why that message isn't in the JSON).
+- `super().__init__(f"...")` — gives the exception its normal text message, the one you'd see in a traceback ([section 4](#4-why-super__init__-and-why-its-message-isnt-in-the-json) shows what happens without it, and why that message isn't in the JSON).
 - `from fastapi import FastAPI, Request`, `from fastapi.responses import JSONResponse`, `from app.exceptions import InsufficientFundsError` — what the handler needs: the `Request` type, the response class, and the exception type it handles.
-- `@app.exception_handler(InsufficientFundsError)` — registers `insufficient_funds_handler` as the function FastAPI calls whenever this exception type escapes from any route (section 3 shows the table this adds a row to, and the whole journey from `raise` to the response).
+- `@app.exception_handler(InsufficientFundsError)` — registers `insufficient_funds_handler` as the function FastAPI calls whenever this exception type escapes from any route ([section 3](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_1.md#3-how-the-exception-handler-is-registered-and-how-it-turns-the-exception-into-an-http-response) shows the table this adds a row to, and the whole journey from `raise` to the response).
 - `request` and `exc` — FastAPI passes in the request being handled and the exception object itself, so `exc.account_id`, `exc.requested` and `exc.available` are the values saved above.
 - `JSONResponse(status_code=422, content={...})` — builds the actual HTTP response by hand: the status code, and the JSON body the caller receives.
 - `if from_acc.balance < transfer.amount: raise InsufficientFundsError(...)` — the route only checks the rule and raises. It never builds an HTTP response itself.
 
-Real output — the same overdraft attempt from section 6, now rejected, with the account's real balance untouched afterward:
+Real output — the same overdraft attempt from [section 6](#6-a-real-bug-caught-by-actually-trying-it-transfers-can-overdraw-an-account), now rejected, with the account's real balance untouched afterward:
 
 ```
 OVERDRAFT (fixed) 422 {'error': 'insufficient_funds', 'account_id': 3, 'requested': 1000.0, 'available': 50.0}
@@ -738,7 +738,7 @@ This is the same real-vs-apparent distinction doc 04's async-vs-blocking timing 
 5. Why did `TestClient` measure the full 1-second background-task delay as part of the request's response time, while a real `urllib` client against a real `uvicorn` server did not?
 6. What would happen to the response the client receives if `write_audit_log` raised an exception partway through?
 7. Why does the audit log file not exist at all in the instant right after the client receives its response, in the real-server proof?
-8. What's the real-world risk of overdrawing an account that this doc's section 6 bug represents, and why wouldn't Pydantic's `Field(gt=0)` validation on `TransferRequest.amount` have caught it?
+8. What's the real-world risk of overdrawing an account that this doc's [section 6](#6-a-real-bug-caught-by-actually-trying-it-transfers-can-overdraw-an-account) bug represents, and why wouldn't Pydantic's `Field(gt=0)` validation on `TransferRequest.amount` have caught it?
 9. If two different routes both needed to raise `InsufficientFundsError`, would you need to register the exception handler twice? Why or why not?
 10. Why is `write_audit_log` defined as a plain `def` function (not `async def`), and does that matter given doc 04's async-vs-blocking lesson about `def` routes running in FastAPI's thread pool?
 
@@ -752,7 +752,7 @@ This is the same real-vs-apparent distinction doc 04's async-vs-blocking timing 
 
 ### How to run the practice code and test
 
-Same two app-running options as every doc before this one. For this doc specifically, the background-task timing proof requires the **real server** option — `TestClient` will not show the effect, for the reason explained in section 9:
+Same two app-running options as every doc before this one. For this doc specifically, the background-task timing proof requires the **real server** option — `TestClient` will not show the effect, for the reason explained in [section 9](#9-background-tasks-work-that-happens-after-the-response-is-already-gone):
 
 ```
 uvicorn app.main:app --host 127.0.0.1 --port 8008
@@ -768,7 +768,7 @@ Then check `transfer_audit.log` in the project folder immediately afterward (it 
 
 ## How the output in this doc was actually captured
 
-The overdraft bug in section 6 was reproduced for real against the live PostgreSQL database, leaving a genuine negative balance that was then restored. The exception-handler fix in section 7 was verified with a real rejected request and a real confirmation that the balance was untouched. The middleware headers in section 8 were read off a real HTTP response, not asserted. Section 9's background-task proof was run twice: once with `TestClient` (which produced the misleading 1010.9ms figure, shown here specifically because it's a real gotcha worth knowing about, not hidden), and once for real against a genuinely running `uvicorn` server on `127.0.0.1:8008`, hit with a real `urllib` HTTP client measuring real wall-clock time, with the audit log file's actual existence (or absence) checked on disk at each point in time. The demos in sections 1–5 (`agnostic_demo.py`, `registration_demo.py`, the line-by-line trace of the overdraft request, `super_demo.py`, `message_demo.py`, `run_no_handler.sh` against a real uvicorn server, and the scheduled-job timeline from `run_jobs.sh`) were run for real too, with FastAPI `0.165.0`.
+The overdraft bug in [section 6](#6-a-real-bug-caught-by-actually-trying-it-transfers-can-overdraw-an-account) was reproduced for real against the live PostgreSQL database, leaving a genuine negative balance that was then restored. The exception-handler fix in [section 7](#7-exception-handlers-a-business-rule-that-doesnt-need-to-know-about-http) was verified with a real rejected request and a real confirmation that the balance was untouched. The middleware headers in [section 8](#8-middleware-code-that-runs-around-every-request-not-just-some) were read off a real HTTP response, not asserted. [Section 9](#9-background-tasks-work-that-happens-after-the-response-is-already-gone)'s background-task proof was run twice: once with `TestClient` (which produced the misleading 1010.9ms figure, shown here specifically because it's a real gotcha worth knowing about, not hidden), and once for real against a genuinely running `uvicorn` server on `127.0.0.1:8008`, hit with a real `urllib` HTTP client measuring real wall-clock time, with the audit log file's actual existence (or absence) checked on disk at each point in time. The demos in sections [1](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_1.md#1-what-doc-08-adds-and-where-it-lives-the-folder-after-doc-08)–[5](#5-middleware-background-tasks-and-scheduled-jobs-three-different-things) (`agnostic_demo.py`, `registration_demo.py`, the line-by-line trace of the overdraft request, `super_demo.py`, `message_demo.py`, `run_no_handler.sh` against a real uvicorn server, and the scheduled-job timeline from `run_jobs.sh`) were run for real too, with FastAPI `0.165.0`.
 
 ---
 

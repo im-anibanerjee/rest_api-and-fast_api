@@ -4,7 +4,7 @@ This is doc 7. Doc 03 introduced `verify_api_key` — a single shared secret che
 
 Everything below was run for real against the same Postgres database docs 04–06 built up, including a genuine registration, a genuine login producing a genuine signed token, a token actually inspected (header and payload decoded), and — deliberately — a token allowed to actually expire and actually get rejected, rather than described.
 
-This is part 1 of doc 07, which has two parts. **Part 1** (this file) explains the ideas first: why an API key isn't enough (section 1), what OAuth2 and JWT are and how they connect (section 2), where all the login code lives (section 3), and what the `/token` route is (section 4). **Part 2**, `07 fastapi oauth2 and jwt authentication_2.md`, covers what's inside a JWT (section 5), the `Authorization` header (section 6), storing passwords (section 7), logging in (section 8), protecting a route (section 9), and the interview and practice questions.
+This is part 1 of doc 07, which has two parts. **Part 1** (this file) explains the ideas first: why an API key isn't enough ([section 1](#1-why-a-shared-api-key-isnt-enough-here)), what OAuth2 and JWT are and how they connect ([section 2](#2-oauth2-and-jwt-what-each-one-is-and-how-they-connect)), where all the login code lives ([section 3](#3-where-everything-lives-the-files-and-folders-of-the-login-app)), and what the `/token` route is ([section 4](#4-what-token-is--and-token-vs-token)). **Part 2**, `07 fastapi oauth2 and jwt authentication_2.md`, covers what's inside a JWT ([section 5](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#5-inside-a-jwt-header-payload-and-signature)), the `Authorization` header ([section 6](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#6-the-authorization-header-how-the-token-travels)), storing passwords ([section 7](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#7-storing-a-password-safely-hashing-not-encryption)), logging in ([section 8](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#8-logging-in-oauth2s-password-flow-and-what-a-jwt-actually-is)), protecting a route ([section 9](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#9-protecting-a-route-get_current_user-and-what-happens-to-a-bad-token)), and the interview and practice questions.
 
 **Common questions about this doc, and where each one is answered:**
 
@@ -75,7 +75,7 @@ Almost every API you'll meet at work uses this pair: OAuth2 for the steps, JWTs 
 
 **1. Which code is OAuth2, and which is JWT.**
 
-| Piece of code | File (section 3) | OAuth2 or JWT? | Its job |
+| Piece of code | File ([section 3](#3-where-everything-lives-the-files-and-folders-of-the-login-app)) | OAuth2 or JWT? | Its job |
 |---|---|---|---|
 | `@router.post("/token")` | `app/routers/auth.py` | OAuth2 | the token URL: step 1 arrives here |
 | `OAuth2PasswordRequestForm` | `app/routers/auth.py` | OAuth2 | reads the `username` and `password` form fields, as the OAuth2 standard says |
@@ -150,8 +150,8 @@ The first two blocks are pure OAuth2: a `password` flow whose token URL is `/tok
 ### Connecting back
 
 - **The entry procedure** (OAuth2) is piece 1's OAuth2 rows: the ticket counter is `/token`, the wristband is handed back in `Token`, and it's shown at each door in the `Authorization` header.
-- **The wristband** (JWT) is piece 1's JWT rows and piece 2's last block: printed facts in the payload, and a hologram (the signature) that section 5 shows how to check.
-- Sections 3–6 now go through each piece: where the code lives (section 3), the `/token` route (section 4), the JWT's three parts (section 5), and the `Authorization` header (section 6).
+- **The wristband** (JWT) is piece 1's JWT rows and piece 2's last block: printed facts in the payload, and a hologram (the signature) that [section 5](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#5-inside-a-jwt-header-payload-and-signature) shows how to check.
+- Sections [3](#3-where-everything-lives-the-files-and-folders-of-the-login-app)–[6](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#6-the-authorization-header-how-the-token-travels) now go through each piece: where the code lives ([section 3](#3-where-everything-lives-the-files-and-folders-of-the-login-app)), the `/token` route ([section 4](#4-what-token-is--and-token-vs-token)), the JWT's three parts ([section 5](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#5-inside-a-jwt-header-payload-and-signature)), and the `Authorization` header ([section 6](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#6-the-authorization-header-how-the-token-travels)).
 
 ---
 
@@ -228,7 +228,7 @@ fast_api/
             transfers.py             <- doc 04, unchanged (still uses verify_api_key)
 ```
 
-**2. Every new or changed file, in full, with line numbers.** The traces in sections 4 and 6 point at these line numbers.
+**2. Every new or changed file, in full, with line numbers.** The traces in sections [4](#4-what-token-is--and-token-vs-token) and [6](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#6-the-authorization-header-how-the-token-travels) point at these line numbers.
 
 *`app/security.py`* (new):
 
@@ -281,9 +281,9 @@ fast_api/
 What each part does:
 
 - Lines 1–4 — `datetime` for the expiry time, `bcrypt` for passwords, `jwt` (the PyJWT package) for tokens.
-- Lines 6–8 — the signing key, the signing method, and the default lifetime of a token (section 8 explains each).
-- Lines 11–16 `hash_password` and lines 19–23 `verify_password` — section 7 explains both.
-- Lines 26–35 `create_access_token` — builds a JWT (section 8).
+- Lines 6–8 — the signing key, the signing method, and the default lifetime of a token ([section 8](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#8-logging-in-oauth2s-password-flow-and-what-a-jwt-actually-is) explains each).
+- Lines 11–16 `hash_password` and lines 19–23 `verify_password` — [section 7](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#7-storing-a-password-safely-hashing-not-encryption) explains both.
+- Lines 26–35 `create_access_token` — builds a JWT ([section 8](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#8-logging-in-oauth2s-password-flow-and-what-a-jwt-actually-is)).
 - Lines 38–43 `decode_access_token` — the helper `get_current_user` calls. `jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])` re-computes the signature with `SECRET_KEY` and compares it with the token's own, checks that `exp` hasn't passed, and gives back the payload as a dict (for example `{'sub': 'ani', 'exp': 1796837745}`). If either check fails, PyJWT raises its own error (`InvalidSignatureError`, `ExpiredSignatureError`, ...), which is what `get_current_user`'s `except` clauses catch.
 
 *`app/routers/auth.py`* (new):
@@ -348,7 +348,7 @@ What each part does:
 - Line 11 — `router = APIRouter(tags=["auth"])`, with no `prefix`, so the paths are exactly `/register` and `/token`.
 - Lines 14–16 `RegisterIn` — the JSON body for `/register`.
 - Lines 19–21 `Token` — the reply shape for `/token`: `access_token`, plus `token_type` which is always `"bearer"`.
-- Lines 24–34 `register` — section 7. Lines 37–49 `login` — section 4 goes through it line by line.
+- Lines 24–34 `register` — [section 7](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#7-storing-a-password-safely-hashing-not-encryption). Lines 37–49 `login` — [section 4](#4-what-token-is--and-token-vs-token) goes through it line by line.
 
 *`app/models.py`* (changed: lines 17–22 are new):
 
@@ -462,8 +462,8 @@ What each part does:
 What each part does:
 
 - Lines 3, 5, 6, 9, 12 — new imports for `get_current_user`: `jwt` (for its error types), `OAuth2PasswordBearer`, `select`, `User`, and `decode_access_token` from `security.py`.
-- Line 43 `oauth2_scheme` — reads the `Authorization` header (section 6).
-- Lines 46–71 `get_current_user` — turns a token into a `User`, or stops the request with a `401` (section 9 explains every branch; section 6 traces it).
+- Line 43 `oauth2_scheme` — reads the `Authorization` header ([section 6](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#6-the-authorization-header-how-the-token-travels)).
+- Lines 46–71 `get_current_user` — turns a token into a `User`, or stops the request with a `401` ([section 9](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#9-protecting-a-route-get_current_user-and-what-happens-to-a-bad-token) explains every branch; [section 6](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#6-the-authorization-header-how-the-token-travels) traces it).
 
 *`app/main.py`* (changed: lines 3 and 6):
 
@@ -560,7 +560,7 @@ What each part does:
 ### Connecting back
 
 - **The new room** is `security.py`; **the new counter** is `auth.py`; **the visitor register** is `User` in `models.py`; **the badge reader** is line 45 of `accounts.py`.
-- `security.py` is the file section 9 called "a small helper in `app/security.py`" — its full code is in piece 2 above.
+- `security.py` is the file [section 9](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#9-protecting-a-route-get_current_user-and-what-happens-to-a-bad-token) called "a small helper in `app/security.py`" — its full code is in piece 2 above.
 
 ---
 
@@ -582,7 +582,7 @@ What each part does:
 
 ### Real-life example
 
-At the concert from section 2, `/token` is **the ticket counter at Gate 1** — a place. `Token` is **the printed form of what the counter hands you**: "wristband: ..., type: standard". You go *to* the counter; you get *a* wristband.
+At the concert from [section 2](#2-oauth2-and-jwt-what-each-one-is-and-how-they-connect), `/token` is **the ticket counter at Gate 1** — a place. `Token` is **the printed form of what the counter hands you**: "wristband: ..., type: standard". You go *to* the counter; you get *a* wristband.
 
 ### Real-world use case
 
@@ -635,7 +635,7 @@ paths in the app's OpenAPI spec: ['/register', '/token', '/accounts', '/accounts
 
 `POST /token` sits in the same list as `POST /accounts`: a route whose function is `login()` in `app/routers/auth.py`. (The line shown is where `@router.post("/token", ...)` is written; `def login` is on the next line.)
 
-**2. `login`, line by line, with the real values.** The same tracing script as doc 06 section 10, sending `POST /token` with the form fields `username=ani` and `password=correcthorsebattery`:
+**2. `login`, line by line, with the real values.** The same tracing script as [doc 06 section 10](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_4.md#10-three-routes-followed-line-by-line-easy-intermediate-advanced), sending `POST /token` with the form fields `username=ani` and `password=correcthorsebattery`:
 
 ```
   0. CLIENT sends POST /token with form fields {'username': 'ani', 'password': 'correcthorsebattery'}
@@ -671,7 +671,7 @@ paths in the app's OpenAPI spec: ['/register', '/token', '/accounts', '/accounts
   => CLIENT receives 200 {'access_token': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbmkiLCJleHAiOjE3OTY4Mzc3NDV9.1IjcUDtwftk9N9ILK05c8WyW_hIQZOUbQxAruQBxT0A', 'token_type': 'bearer'}
 ```
 
-Reading it (line numbers are `auth.py`'s and `security.py`'s from section 3):
+Reading it (line numbers are `auth.py`'s and `security.py`'s from [section 3](#3-where-everything-lives-the-files-and-folders-of-the-login-app)):
 
 - **Before step 1 (FastAPI's own work):** FastAPI matches `POST /token` to `login`, and because of `form_data: OAuth2PasswordRequestForm = Depends()`, reads the form fields into an `OAuth2PasswordRequestForm` object.
 - **Steps 1–4** — `get_db()` opens a session, as in every route.
@@ -686,8 +686,8 @@ Reading it (line numbers are `auth.py`'s and `security.py`'s from section 3):
 ### Connecting back
 
 - **The ticket counter** is the `login()` function at `POST /token` (piece 1); **the wristband's printed form** is the `Token` model filled in at step 24 (piece 2).
-- Steps 15–23 are where OAuth2 hands over to JWT (section 2): the route is OAuth2's token URL, but the token it makes is a JWT. Section 5 opens that JWT.
+- Steps 15–23 are where OAuth2 hands over to JWT ([section 2](#2-oauth2-and-jwt-what-each-one-is-and-how-they-connect)): the route is OAuth2's token URL, but the token it makes is a JWT. [Section 5](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#5-inside-a-jwt-header-payload-and-signature) opens that JWT.
 
 ---
 
-*Continued in part 2, `07 fastapi oauth2 and jwt authentication_2.md`: what's inside a JWT (section 5), the `Authorization` header (section 6), and the original sections on passwords, logging in and protecting a route (sections 7–9).*
+*Continued in part 2, `07 fastapi oauth2 and jwt authentication_2.md`: what's inside a JWT ([section 5](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#5-inside-a-jwt-header-payload-and-signature)), the `Authorization` header ([section 6](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#6-the-authorization-header-how-the-token-travels)), and the original sections on passwords, logging in and protecting a route (sections [7](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#7-storing-a-password-safely-hashing-not-encryption)–[9](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#9-protecting-a-route-get_current_user-and-what-happens-to-a-bad-token)).*

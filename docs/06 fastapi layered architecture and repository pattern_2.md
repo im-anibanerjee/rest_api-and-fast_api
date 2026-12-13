@@ -1,6 +1,6 @@
 # 06 — Layered Architecture & the Repository Pattern, part 2 of 5: why a repository, why a domain, and do you need them at all (FastAPI)
 
-This is part 2 of doc 06, which has five parts. **Part 1**, `06 fastapi layered architecture and repository pattern_1.md`: what doc 06 is doing, the four layers, the new folders, how the router connects, and why a service (sections 1–5). **Part 2**, `06 fastapi layered architecture and repository pattern_2.md`: why a repository, why a domain, and whether you need them at all (sections 6–8). **Part 3**, `06 fastapi layered architecture and repository pattern_3.md`: the whole application, file by file, run end to end (section 9). **Part 4**, `06 fastapi layered architecture and repository pattern_4.md`: three routes followed line by line — easy, intermediate and advanced (section 10). **Part 5**, `06 fastapi layered architecture and repository pattern_5.md`: why split into layers, the repository interface, the wiring, swapping the repository (sections 11–14), and the interview and practice questions.
+This is part 2 of doc 06, which has five parts. **Part 1**, `06 fastapi layered architecture and repository pattern_1.md`: what doc 06 is doing, the four layers, the new folders, how the router connects, and why a service (sections [1](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_1.md#1-what-doc-06-is-doing-and-how-its-different)–[5](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_1.md#5-why-a-service-and-not-just-depends)). **Part 2**, `06 fastapi layered architecture and repository pattern_2.md`: why a repository, why a domain, and whether you need them at all (sections [6](#6-why-a-repository-and-why-the-abstract-class-in-basepy)–[8](#8-do-you-need-a-repository-and-a-domain-at-all)). **Part 3**, `06 fastapi layered architecture and repository pattern_3.md`: the whole application, file by file, run end to end ([section 9](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_3.md#9-the-whole-application-file-by-file-run-end-to-end)). **Part 4**, `06 fastapi layered architecture and repository pattern_4.md`: three routes followed line by line — easy, intermediate and advanced ([section 10](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_4.md#10-three-routes-followed-line-by-line-easy-intermediate-advanced)). **Part 5**, `06 fastapi layered architecture and repository pattern_5.md`: why split into layers, the repository interface, the wiring, swapping the repository (sections [11](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_5.md#11-why-split-into-layers-at-all)–[14](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_5.md#14-the-actual-proof-swapping-the-repository-with-appdependency_overrides)), and the interview and practice questions.
 
 Everything below was run for real, with FastAPI `0.165.0`, SQLAlchemy `2.1.9` and uvicorn `0.54.0`, against a real PostgreSQL database. Every printed line and every response shown is the genuine output.
 
@@ -19,7 +19,7 @@ Everything below was run for real, with FastAPI `0.165.0`, SQLAlchemy `2.1.9` an
 
 ### Real-life example
 
-The bank branch from section 5:
+The bank branch from [section 5](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_1.md#5-why-a-service-and-not-just-depends):
 
 - **Records clerk = repository.** The only person who goes into the records room. The manager asks "bring me account 1's details" or "write down the new balance: 3000".
 - **The clerk's job description = `base.py`.** It lists exactly what a clerk must be able to do: fetch, list, add, update. When the bank hires a new clerk, HR checks the job description on day one — a clerk who can't "update" is not hired at all (`TypeError` at start-up). Without the job description, the bank finds out only when a customer is standing at the counter (`500` error).
@@ -31,7 +31,7 @@ This is exactly why the NPR Intelligence Suite at work is split API → Services
 
 ### Technical deep dive — proven for real
 
-These proofs use the `withdraw` rule from the whole application in section 9 (in part 3): the amount must be more than zero, and you can't take out more than the balance.
+These proofs use the `withdraw` rule from the whole application in [section 9](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_3.md#9-the-whole-application-file-by-file-run-end-to-end) (in part 3): the amount must be more than zero, and you can't take out more than the balance.
 
 **1. Why a repository, and why the abstract class — proven.**
 
@@ -134,7 +134,7 @@ except AttributeError as exc:
 What each part does:
 
 - `class ForgetfulRepository:` — no `(AccountRepository)`, so nobody checks it.
-- `app.dependency_overrides[get_account_repository] = lambda: repo` — plugs it into the real app (section 14, in part 5).
+- `app.dependency_overrides[get_account_repository] = lambda: repo` — plugs it into the real app ([section 14](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_5.md#14-the-actual-proof-swapping-the-repository-with-appdependency_overrides), in part 5).
 - `TestClient(app, raise_server_exceptions=False)` — lets us see the response a real user would get, instead of the test crashing.
 - `repo.update_balance` in the `try` — shows the hidden error behind the `500`.
 
@@ -196,7 +196,7 @@ Same bug, caught at step 1 instead of by a user at the counter. That is the use 
 
 ### Connecting back
 
-- **The records clerk** is the repository: in section 9's trace (in part 3), it's the only layer talking to PostgreSQL (steps 3–4, 7–8).
+- **The records clerk** is the repository: in [section 9](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_3.md#9-the-whole-application-file-by-file-run-end-to-end)'s trace (in part 3), it's the only layer talking to PostgreSQL (steps 3–4, 7–8).
 - **The clerk's job description** is `base.py`: piece 1(b) showed HR (Python) rejecting a clerk who can't "update" on day one, instead of a customer finding out.
 - **The trainee clerk** is `InMemoryAccountRepository`: piece 1(a) tested every rule with it, no database.
 
@@ -210,7 +210,7 @@ Same bug, caught at step 1 instead of by a user at the counter. That is the use 
 
 ### Real-life example
 
-The bank branch from section 5:
+The bank branch from [section 5](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_1.md#5-why-a-service-and-not-just-depends):
 
 - **The original ledger page in the records room = the `models.py` row.**
 - **A photocopy of that page = the domain `Account`.** The clerk always brings the manager a photocopy. The manager can scribble "what if we charge a 200 fee?" on it, and the real ledger stays untouched. If the clerk brought the original page, the scribble would *be* the record.
@@ -447,10 +447,10 @@ Without layers, the rule can't be tested at all until a real database is running
 
 | Layer | Without it, this happens | Proven in |
 |---|---|---|
-| Service | The nightly import job skipped the rule and saved `-750.0` | `depends_vs_service.py`, section 5 |
-| Repository | Testing a rule needs a running database (`ConnectionRefusedError` above) | `no_layers.py` above, and `test_withdraw_rules.py` in section 6 |
-| Repository's abstract class | A missing method shows up as a `500` for a real user | `no_contract.py` vs `with_contract.py`, in section 6 |
-| Domain | A "preview" balance of `4800.0` was saved to PostgreSQL by an unrelated commit | `leaky_row.py`, in section 7 |
+| Service | The nightly import job skipped the rule and saved `-750.0` | `depends_vs_service.py`, [section 5](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_1.md#5-why-a-service-and-not-just-depends) |
+| Repository | Testing a rule needs a running database (`ConnectionRefusedError` above) | `no_layers.py` above, and `test_withdraw_rules.py` in [section 6](#6-why-a-repository-and-why-the-abstract-class-in-basepy) |
+| Repository's abstract class | A missing method shows up as a `500` for a real user | `no_contract.py` vs `with_contract.py`, in [section 6](#6-why-a-repository-and-why-the-abstract-class-in-basepy) |
+| Domain | A "preview" balance of `4800.0` was saved to PostgreSQL by an unrelated commit | `leaky_row.py`, in [section 7](#7-why-a-domain) |
 
 What each part does:
 
@@ -463,7 +463,7 @@ What each part does:
 - **Skip the repository** when the app is small, all tests can run against a real (test) database, and there's only one data source. Most of doc 10's tests do exactly that: they run against a real PostgreSQL test database (`fastapi_demo_test`).
 - **Skip the domain** when you're happy passing SQLAlchemy objects around and you're careful about what gets committed. Many FastAPI apps do this, and `response_model` with `from_attributes=True` reads ORM objects just as well.
 - **Keep the service** almost as soon as the same rule is needed in two places. It's the cheapest layer and the one that pays off first.
-- **The cost of layers:** more files, more names to follow, and one more hop on every request. That's why doc 06 itself left `routers/transfers.py` without them (section 13's scope note, in part 5).
+- **The cost of layers:** more files, more names to follow, and one more hop on every request. That's why doc 06 itself left `routers/transfers.py` without them ([section 13](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_5.md#13-wiring-it-together-the-one-line-that-decides-the-backing-store)'s scope note, in part 5).
 
 ### Connecting back
 
@@ -474,4 +474,4 @@ What each part does:
 
 ---
 
-*Continued in part 3, `06 fastapi layered architecture and repository pattern_3.md`: the whole application, file by file, run end to end (section 9).*
+*Continued in part 3, `06 fastapi layered architecture and repository pattern_3.md`: the whole application, file by file, run end to end ([section 9](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_3.md#9-the-whole-application-file-by-file-run-end-to-end)).*

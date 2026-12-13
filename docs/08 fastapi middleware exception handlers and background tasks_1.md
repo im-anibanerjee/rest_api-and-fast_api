@@ -4,7 +4,7 @@ This is doc 8, and it covers three separate FastAPI features that don't depend o
 
 This doc also finds and fixes a real, pre-existing gap in `transfers.py`: nothing in docs 04–07 ever checked whether an account actually had enough balance to cover a transfer. That's a genuine bug this app has had since doc 04, caught here by actually trying to overdraw an account and watching it succeed.
 
-This is part 1 of doc 08, which has two parts. **Part 1** (this file) explains the ideas first: what doc 08 adds and the folder after it (section 1), what "framework-agnostic" means (section 2), and how an exception handler is registered and turns an exception into a response (section 3). **Part 2**, `08 fastapi middleware exception handlers and background tasks_2.md`, covers `super().__init__` and the exception's message (section 4), middleware vs background tasks vs scheduled jobs (section 5), then the transfer bug (section 6), exception handlers (section 7), middleware (section 8), background tasks (section 9), and the interview and practice questions.
+This is part 1 of doc 08, which has two parts. **Part 1** (this file) explains the ideas first: what doc 08 adds and the folder after it ([section 1](#1-what-doc-08-adds-and-where-it-lives-the-folder-after-doc-08)), what "framework-agnostic" means ([section 2](#2-framework-agnostic-what-it-means-and-why-insufficientfundserror-doesnt-import-fastapi)), and how an exception handler is registered and turns an exception into a response ([section 3](#3-how-the-exception-handler-is-registered-and-how-it-turns-the-exception-into-an-http-response)). **Part 2**, `08 fastapi middleware exception handlers and background tasks_2.md`, covers `super().__init__` and the exception's message ([section 4](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_2.md#4-why-super__init__-and-why-its-message-isnt-in-the-json)), middleware vs background tasks vs scheduled jobs ([section 5](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_2.md#5-middleware-background-tasks-and-scheduled-jobs-three-different-things)), then the transfer bug ([section 6](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_2.md#6-a-real-bug-caught-by-actually-trying-it-transfers-can-overdraw-an-account)), exception handlers ([section 7](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_2.md#7-exception-handlers-a-business-rule-that-doesnt-need-to-know-about-http)), middleware ([section 8](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_2.md#8-middleware-code-that-runs-around-every-request-not-just-some)), background tasks ([section 9](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_2.md#9-background-tasks-work-that-happens-after-the-response-is-already-gone)), and the interview and practice questions.
 
 **Common questions about this doc, and where each one is answered:**
 
@@ -25,9 +25,9 @@ This is part 1 of doc 08, which has two parts. **Part 1** (this file) explains t
 
 Doc 08 adds **three new files** to the app from doc 07, and changes **three existing ones**:
 
-- **New: `app/exceptions.py`** — `InsufficientFundsError`, this app's own error for "not enough money" (sections 2–4).
-- **New: `app/middleware.py`** — `RequestTimingMiddleware`, which times every request and adds a request id (section 8).
-- **New: `app/audit.py`** — `write_audit_log`, the slow job that runs after a transfer's response has gone out (section 9).
+- **New: `app/exceptions.py`** — `InsufficientFundsError`, this app's own error for "not enough money" (sections [2](#2-framework-agnostic-what-it-means-and-why-insufficientfundserror-doesnt-import-fastapi)–[4](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_2.md#4-why-super__init__-and-why-its-message-isnt-in-the-json)).
+- **New: `app/middleware.py`** — `RequestTimingMiddleware`, which times every request and adds a request id ([section 8](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_2.md#8-middleware-code-that-runs-around-every-request-not-just-some)).
+- **New: `app/audit.py`** — `write_audit_log`, the slow job that runs after a transfer's response has gone out ([section 9](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_2.md#9-background-tasks-work-that-happens-after-the-response-is-already-gone)).
 - **Changed: `app/main.py`** — switches the middleware on, and registers the exception handler.
 - **Changed: `app/routers/transfers.py`** — checks the balance, raises `InsufficientFundsError`, and queues the audit job.
 - **Changed: `app/dependencies.py`** — nothing new for doc 08 itself; it's shown here in full because `transfers.py` uses its `verify_api_key` (from doc 04), which the doc 07 listing left out.
@@ -100,7 +100,7 @@ fast_api/
             transfers.py             <- changed: balance check, InsufficientFundsError, background task
 ```
 
-**2. Every new or changed file, in full, with line numbers.** The traces in sections 3 and 4 point at these line numbers.
+**2. Every new or changed file, in full, with line numbers.** The traces in sections [3](#3-how-the-exception-handler-is-registered-and-how-it-turns-the-exception-into-an-http-response) and [4](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_2.md#4-why-super__init__-and-why-its-message-isnt-in-the-json) point at these line numbers.
 
 *`app/exceptions.py`* (new):
 
@@ -123,9 +123,9 @@ fast_api/
 What each part does:
 
 - Line 1 `class InsufficientFundsError(Exception):` — a new kind of error, built on Python's own `Exception`. No `import` at all in this file.
-- Lines 2–5 — the docstring sections 2 and 3 explain.
+- Lines 2–5 — the docstring sections [2](#2-framework-agnostic-what-it-means-and-why-insufficientfundserror-doesnt-import-fastapi) and [3](#3-how-the-exception-handler-is-registered-and-how-it-turns-the-exception-into-an-http-response) explain.
 - Lines 7–10 — the constructor keeps the three facts on the object: which account, how much was asked for, how much was there.
-- Lines 11–13 — `super().__init__(...)` gives the error its readable message (section 4).
+- Lines 11–13 — `super().__init__(...)` gives the error its readable message ([section 4](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_2.md#4-why-super__init__-and-why-its-message-isnt-in-the-json)).
 
 *`app/middleware.py`* (new):
 
@@ -161,7 +161,7 @@ What each part does:
 
 What each part does:
 
-- Line 4 — `BaseHTTPMiddleware` comes from Starlette, the toolkit FastAPI is built on (section 8).
+- Line 4 — `BaseHTTPMiddleware` comes from Starlette, the toolkit FastAPI is built on ([section 8](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_2.md#8-middleware-code-that-runs-around-every-request-not-just-some)).
 - Lines 14–27 `dispatch` — runs around every request: start a stopwatch (lines 15–16), let the app handle the request (line 18), then add two headers and print one log line (lines 20–27).
 
 *`app/audit.py`* (new):
@@ -186,7 +186,7 @@ What each part does:
 What each part does:
 
 - Line 4 — the log file's name; it's written next to where the server was started.
-- Lines 7–14 `write_audit_log` — waits 1 second on purpose (line 11), then appends one line to the file (lines 12–14). Section 9 runs it as a background task.
+- Lines 7–14 `write_audit_log` — waits 1 second on purpose (line 11), then appends one line to the file (lines 12–14). [Section 9](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_2.md#9-background-tasks-work-that-happens-after-the-response-is-already-gone) runs it as a background task.
 
 *`app/main.py`* (changed):
 
@@ -227,7 +227,7 @@ What each part does:
 - Lines 1–2 — `Request` and `JSONResponse` are needed by the handler.
 - Lines 4–6 — this app's exception, middleware and the three router files.
 - Line 9 `app.add_middleware(RequestTimingMiddleware)` — switches the middleware on for every request.
-- Lines 15–29 — the exception handler: line 15 registers it, lines 16–29 are the function (section 3).
+- Lines 15–29 — the exception handler: line 15 registers it, lines 16–29 are the function ([section 3](#3-how-the-exception-handler-is-registered-and-how-it-turns-the-exception-into-an-http-response)).
 
 *`app/routers/transfers.py`* (changed: lines 1, 5, 7, 28 and 36–44 are new):
 
@@ -477,8 +477,8 @@ What it shows:
 
 ### Connecting back
 
-- **The doctor's note** is `InsufficientFundsError`: step 2 used it with no web app, the transfer route (section 6) uses the very same class.
-- **The web department's reaction** is the handler in `main.py`; section 3 shows how it's registered and how it turns the error into a response.
+- **The doctor's note** is `InsufficientFundsError`: step 2 used it with no web app, the transfer route ([section 6](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_2.md#6-a-real-bug-caught-by-actually-trying-it-transfers-can-overdraw-an-account)) uses the very same class.
+- **The web department's reaction** is the handler in `main.py`; [section 3](#3-how-the-exception-handler-is-registered-and-how-it-turns-the-exception-into-an-http-response) shows how it's registered and how it turns the error into a response.
 
 ---
 
@@ -574,7 +574,7 @@ What each part does:
 - `spy_init` — replaces `InsufficientFundsError.__init__` for this run only: does the real work, then remembers the object and prints its `id` (a number Python gives every object; two names with the same `id` are the same object).
 - `spy_handler` — replaces the table's row for this run only: prints what it was given, then calls the real handler.
 - `exc is raised[-1]` — `is` checks "the very same object", not "equal values".
-- The `client.post(...)` — the overdraft transfer from section 6.
+- The `client.post(...)` — the overdraft transfer from [section 6](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_2.md#6-a-real-bug-caught-by-actually-trying-it-transfers-can-overdraw-an-account).
 
 Real output:
 
@@ -600,7 +600,7 @@ What it shows:
 
 `@app.exception_handler(InsufficientFundsError)` is a shortcut; the plain-function way to write the same registration is `app.add_exception_handler(InsufficientFundsError, insufficient_funds_handler)`. Both add the same row to the same table.
 
-**2. The whole overdraft request, line by line.** The tracing script from doc 06 section 10, sending the overdraft transfer (`from 3 to 1, amount 1000`, account 3 holding 50) to the real app. Line numbers are from section 1:
+**2. The whole overdraft request, line by line.** The tracing script from [doc 06 section 10](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_4.md#10-three-routes-followed-line-by-line-easy-intermediate-advanced), sending the overdraft transfer (`from 3 to 1, amount 1000`, account 3 holding 50) to the real app. Line numbers are from [section 1](#1-what-doc-08-adds-and-where-it-lives-the-folder-after-doc-08):
 
 ```
   0. CLIENT sends POST /transfers with JSON {'from_account_id': 3, 'to_account_id': 1, 'amount': 1000} and header X-API-Key: topsecret123
@@ -689,4 +689,4 @@ Reading it:
 
 ---
 
-*Continued in part 2, `08 fastapi middleware exception handlers and background tasks_2.md`: `super().__init__` and the exception's message (section 4), middleware vs background tasks vs scheduled jobs (section 5), and the original sections 6–9.*
+*Continued in part 2, `08 fastapi middleware exception handlers and background tasks_2.md`: `super().__init__` and the exception's message ([section 4](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_2.md#4-why-super__init__-and-why-its-message-isnt-in-the-json)), middleware vs background tasks vs scheduled jobs ([section 5](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_2.md#5-middleware-background-tasks-and-scheduled-jobs-three-different-things)), and the original sections [6](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_2.md#6-a-real-bug-caught-by-actually-trying-it-transfers-can-overdraw-an-account)–[9](08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_2.md#9-background-tasks-work-that-happens-after-the-response-is-already-gone).*

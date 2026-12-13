@@ -1,6 +1,6 @@
 # 07 — OAuth2 & JWT Authentication, part 2 of 2: inside a JWT, the Authorization header, passwords, login, and protected routes (FastAPI)
 
-This is part 2 of doc 07. **Part 1**, `07 fastapi oauth2 and jwt authentication_1.md`, covers why an API key isn't enough, what OAuth2 and JWT are, where the login code lives, and what the `/token` route is (sections 1–4). This part picks up at section 5 — the section numbers carry on from part 1 — and ends with the interview and practice questions for the whole of doc 07.
+This is part 2 of doc 07. **Part 1**, `07 fastapi oauth2 and jwt authentication_1.md`, covers why an API key isn't enough, what OAuth2 and JWT are, where the login code lives, and what the `/token` route is (sections [1](07%20fastapi%20oauth2%20and%20jwt%20authentication_1.md#1-why-a-shared-api-key-isnt-enough-here)–[4](07%20fastapi%20oauth2%20and%20jwt%20authentication_1.md#4-what-token-is--and-token-vs-token)). This part picks up at [section 5](#5-inside-a-jwt-header-payload-and-signature) — the section numbers carry on from part 1 — and ends with the interview and practice questions for the whole of doc 07.
 
 Everything below was run for real against the same Postgres database docs 04–06 built up, including a genuine registration, a genuine login producing a genuine signed token, a token actually inspected (header and payload decoded), and — deliberately — a token allowed to actually expire and actually get rejected, rather than described.
 
@@ -142,7 +142,7 @@ What it shows:
 
 - **The envelope note, the letter and the wax seal** are the header, the payload and the signature in step 1.
 - **Only the bank has the ring**: steps 3 and 4 failed, and step 5 passed only because it had `SECRET_KEY`.
-- Section 8 shows `create_access_token` making these tokens, and section 9 shows `get_current_user` catching steps 3 and 4 as `401`s.
+- [Section 8](#8-logging-in-oauth2s-password-flow-and-what-a-jwt-actually-is) shows `create_access_token` making these tokens, and [section 9](#9-protecting-a-route-get_current_user-and-what-happens-to-a-bad-token) shows `get_current_user` catching steps 3 and 4 as `401`s.
 
 ---
 
@@ -333,7 +333,7 @@ What it shows:
 - The route got only `'abc.def.ghi'`: `oauth2_scheme` cut off `Bearer `.
 - Without the word `Bearer`, or without the header, `oauth2_scheme` itself answered `401 Not authenticated`, and the route never ran.
 
-**3. A protected request, line by line.** The tracing script from section 4, sending `POST /accounts` with `Authorization: Bearer <the token from section 4>`:
+**3. A protected request, line by line.** The tracing script from [section 4](07%20fastapi%20oauth2%20and%20jwt%20authentication_1.md#4-what-token-is--and-token-vs-token), sending `POST /accounts` with `Authorization: Bearer <the token from section 4>`:
 
 ```
   0. CLIENT sends POST /accounts with JSON {'holder': 'Secure Sam', 'balance': 200} and header Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbmkiLCJleHAiOjE3OTY4Mzc3NDV9.1IjcUDtwftk9N9ILK05c8WyW_hIQZOUbQxAruQBxT0A
@@ -404,7 +404,7 @@ What it shows:
   => CLIENT receives 201 {'id': 4, 'holder': 'Secure Sam', 'balance': 200.0}
 ```
 
-Reading it (line numbers from section 3):
+Reading it (line numbers from [section 3](07%20fastapi%20oauth2%20and%20jwt%20authentication_1.md#3-where-everything-lives-the-files-and-folders-of-the-login-app)):
 
 - **Before step 1 (FastAPI's own work):** `create_account` needs three things — `account_in` (from the JSON body), `service` and `current_user`. FastAPI also runs `oauth2_scheme` here: it reads the `Authorization` header and produces the token string. `oauth2_scheme` is FastAPI's own code, so it isn't in the trace; its result shows up at step 17.
 - **Steps 1–16** — the session, repository and service chain from doc 06.
@@ -418,8 +418,8 @@ Reading it (line numbers from section 3):
 ### Connecting back
 
 - **The label on the parcel** is the `>` header lines in piece 1; the `Authorization` sticker is the one line that turned step 3's `401` into step 4's `201`.
-- **The receiving desk** is `oauth2_scheme` (piece 2): it reads only the label and passes the token in; `get_current_user` then checks it as a JWT (section 5) and finds the user (piece 3, steps 17–37).
-- This is OAuth2's step 3 from section 2, seen on the wire.
+- **The receiving desk** is `oauth2_scheme` (piece 2): it reads only the label and passes the token in; `get_current_user` then checks it as a JWT ([section 5](#5-inside-a-jwt-header-payload-and-signature)) and finds the user (piece 3, steps 17–37).
+- This is OAuth2's step 3 from [section 2](07%20fastapi%20oauth2%20and%20jwt%20authentication_1.md#2-oauth2-and-jwt-what-each-one-is-and-how-they-connect), seen on the wire.
 
 ---
 
@@ -518,7 +518,7 @@ async def register(body: RegisterIn, db: AsyncSession = Depends(get_db)):
 What each part does:
 
 - The two `import` lines in `models.py` — already there since doc 04; `User` uses the same `Base`, `Mapped`, `mapped_column` and `String` as `Account`.
-- The `import` lines in `auth.py` — FastAPI's tools, Pydantic's `BaseModel`, SQLAlchemy's `select` and `AsyncSession`, and this app's own `get_db`, `User` and the three functions from `app/security.py`. Section 3 explains each one.
+- The `import` lines in `auth.py` — FastAPI's tools, Pydantic's `BaseModel`, SQLAlchemy's `select` and `AsyncSession`, and this app's own `get_db`, `User` and the three functions from `app/security.py`. [Section 3](07%20fastapi%20oauth2%20and%20jwt%20authentication_1.md#3-where-everything-lives-the-files-and-folders-of-the-login-app) explains each one.
 - `class RegisterIn(BaseModel)` — the JSON body `/register` expects: a `username` and a `password`.
 - `username: Mapped[str] = mapped_column(String(50), unique=True)` — `unique=True` makes the database itself refuse two users with the same username.
 - `hashed_password: Mapped[str] = mapped_column(String(100))` — stores the bcrypt hash, never the password itself. A 60-character hash fits comfortably in 100.
@@ -586,7 +586,7 @@ What each part does:
 - `ALGORITHM = "HS256"` — the signing method: HMAC with SHA-256, a signature made with one shared secret key.
 - `ACCESS_TOKEN_EXPIRE_MINUTES = 30` — how long a token stays valid when the caller doesn't ask for anything else.
 - `to_encode = data.copy()` — works on a copy so the caller's own dict isn't changed. Checked for real: after the call, the original `{"sub": "ani"}` is untouched.
-- `expire = datetime.datetime.now(datetime.timezone.utc) + (expires_delta or ...)` — the expiry time: now, in UTC, plus either the caller's own `expires_delta` (section 9 passes 1 second to prove expiry) or the 30-minute default.
+- `expire = datetime.datetime.now(datetime.timezone.utc) + (expires_delta or ...)` — the expiry time: now, in UTC, plus either the caller's own `expires_delta` ([section 9](#9-protecting-a-route-get_current_user-and-what-happens-to-a-bad-token) passes 1 second to prove expiry) or the 30-minute default.
 - `to_encode["exp"] = expire` — `exp` is the standard JWT name for the expiry time. PyJWT turns the `datetime` into a plain Unix timestamp number when it encodes (checked: it decodes back as an `int`), and rejects the token once that time has passed.
 - `jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)` — builds the three-part token and signs it. It returns a plain string.
 
@@ -626,14 +626,14 @@ async def login(form_data: OAuth2PasswordRequestForm = Depends(), db: AsyncSessi
 What each part does:
 
 - The `import` lines — the same ones as the top of `auth.py` above; `OAuth2PasswordRequestForm` comes from `fastapi.security`, and `create_access_token` and `verify_password` from `app/security.py`.
-- `class Token(BaseModel)` — the shape of the reply: the token in `access_token`, and `token_type`, which is always `"bearer"`. It's a model, not a route; section 4 explains `Token` vs `/token`.
+- `class Token(BaseModel)` — the shape of the reply: the token in `access_token`, and `token_type`, which is always `"bearer"`. It's a model, not a route; [section 4](07%20fastapi%20oauth2%20and%20jwt%20authentication_1.md#4-what-token-is--and-token-vs-token) explains `Token` vs `/token`.
 - `form_data: OAuth2PasswordRequestForm = Depends()` — reads `username` and `password` from form fields, not JSON (why is explained just below). Checked for real: sending the same two values as a JSON body instead gets a `422`.
 - `select(User).where(User.username == form_data.username)` and `scalar_one_or_none()` — finds the user, or `None`.
 - `if user is None or not verify_password(...)` — one check for both failures: no such user, or wrong password. Both get the same `401` message on purpose, as the comment in the code explains.
 - `create_access_token(data={"sub": user.username})` — `sub` ("subject") is the standard JWT name for who the token is about. Here it's the username, which `get_current_user` reads back later.
 - `return Token(access_token=access_token)` — sends the token back in the `Token` response model's shape.
 
-Why `OAuth2PasswordRequestForm` instead of a normal Pydantic JSON body: the OAuth2 "password" grant is a published standard, and the standard specifies the token endpoint receives `application/x-www-form-urlencoded` fields literally named `username` and `password` — FastAPI's `OAuth2PasswordRequestForm` parses exactly that shape. It's not a FastAPI preference; it's what makes `/token` interoperable with any standard OAuth2 client (including the "Authorize" button Swagger UI itself generates once `OAuth2PasswordBearer` is in play, in section 9 below).
+Why `OAuth2PasswordRequestForm` instead of a normal Pydantic JSON body: the OAuth2 "password" grant is a published standard, and the standard specifies the token endpoint receives `application/x-www-form-urlencoded` fields literally named `username` and `password` — FastAPI's `OAuth2PasswordRequestForm` parses exactly that shape. It's not a FastAPI preference; it's what makes `/token` interoperable with any standard OAuth2 client (including the "Authorize" button Swagger UI itself generates once `OAuth2PasswordBearer` is in play, in [section 9](#9-protecting-a-route-get_current_user-and-what-happens-to-a-bad-token) below).
 
 Real output — wrong password and a nonexistent user both get the same generic error, then a correct login actually succeeds and produces a real token:
 
@@ -739,7 +739,7 @@ What each part does:
 - `oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/token")` — does two jobs. Used as a dependency, it pulls the token out of the `Authorization: Bearer <token>` header and hands it over as a plain string. And `tokenUrl="/token"` tells Swagger UI where to log in for its "Authorize" button (checked: it appears in the app's OpenAPI spec as an OAuth2 password flow pointing at `/token`).
 - `token: str = Depends(oauth2_scheme)` — if the header is missing, `oauth2_scheme` itself answers `401 {"detail": "Not authenticated"}` and this function never runs (checked for real).
 - `credentials_error = HTTPException(...)` — one ready-made 401, reused for every "something's wrong with this token" case below.
-- `payload = decode_access_token(token)` — a small helper in `app/security.py` (its full code is in section 3) that checks the token's signature and expiry with the same `SECRET_KEY` and `ALGORITHM`, and gives back the payload. When the check fails, PyJWT's own error comes out of it, which is why the two `except` clauses name PyJWT's exception types.
+- `payload = decode_access_token(token)` — a small helper in `app/security.py` (its full code is in [section 3](07%20fastapi%20oauth2%20and%20jwt%20authentication_1.md#3-where-everything-lives-the-files-and-folders-of-the-login-app)) that checks the token's signature and expiry with the same `SECRET_KEY` and `ALGORITHM`, and gives back the payload. When the check fails, PyJWT's own error comes out of it, which is why the two `except` clauses name PyJWT's exception types.
 - `except jwt.ExpiredSignatureError:` — a token whose `exp` has passed gets its own message, `"Token has expired"`.
 - `except jwt.InvalidTokenError:` — any other bad token (garbage, a tampered signature) gets the generic `credentials_error`. The order of these two clauses matters, explained below the expiry test.
 - `payload.get("sub")` — the username that `/token` put in. No `sub` means this isn't a token this app issued, so `credentials_error`.
@@ -797,7 +797,7 @@ The distinct `"Token has expired"` message (versus the generic `"Could not valid
 
 ### Connecting back
 
-This is the exact dependency-with-a-dependency shape from doc 03 section 7 and doc 06 section 13 (`get_account_repository(db = Depends(get_db))`), just with `oauth2_scheme` in place of `get_db` as the thing being depended on.
+This is the exact dependency-with-a-dependency shape from [doc 03 section 7](03%20fastapi%20routers%20and%20dependency%20injection.md#7-overriding-dependencies-for-testing) and [doc 06 section 13](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_5.md#13-wiring-it-together-the-one-line-that-decides-the-backing-store) (`get_account_repository(db = Depends(get_db))`), just with `oauth2_scheme` in place of `get_db` as the thing being depended on.
 
 ---
 
@@ -843,7 +843,7 @@ Swagger UI's `/docs` page also grows a real "Authorize" button once `OAuth2Passw
 
 ## How the output in this doc was actually captured
 
-Every response shown above — the registration, the duplicate-username rejection, both failed logins, the successful login and its real signed token, the decoded header/payload of that real token, all three authorization outcomes on `create_account` (no token, garbage token, valid token), and the expired-token rejection — was produced by actually running this app's `TestClient` against the real PostgreSQL database from docs 04–06, with a real `users` row and real `accounts` rows left behind afterward. The expired-token case specifically issued a token with a genuine 1-second expiry and genuinely waited past it with `time.sleep(2)` before sending it, rather than asserting what `jwt.decode` "would" raise. The demos in sections 2–6 (`oauth2_vs_jwt.py`, `list_routes.py`, the line-by-line traces of `POST /token` and of a protected `POST /accounts`, `signature_demo.py`, `run_login_flow.sh` against a real uvicorn server, and `headers_demo.py`) were run for real too, against the same PostgreSQL database, with FastAPI `0.165.0` and PyJWT `2.15.0`.
+Every response shown above — the registration, the duplicate-username rejection, both failed logins, the successful login and its real signed token, the decoded header/payload of that real token, all three authorization outcomes on `create_account` (no token, garbage token, valid token), and the expired-token rejection — was produced by actually running this app's `TestClient` against the real PostgreSQL database from docs 04–06, with a real `users` row and real `accounts` rows left behind afterward. The expired-token case specifically issued a token with a genuine 1-second expiry and genuinely waited past it with `time.sleep(2)` before sending it, rather than asserting what `jwt.decode` "would" raise. The demos in sections [2](07%20fastapi%20oauth2%20and%20jwt%20authentication_1.md#2-oauth2-and-jwt-what-each-one-is-and-how-they-connect)–[6](#6-the-authorization-header-how-the-token-travels) (`oauth2_vs_jwt.py`, `list_routes.py`, the line-by-line traces of `POST /token` and of a protected `POST /accounts`, `signature_demo.py`, `run_login_flow.sh` against a real uvicorn server, and `headers_demo.py`) were run for real too, against the same PostgreSQL database, with FastAPI `0.165.0` and PyJWT `2.15.0`.
 
 ---
 

@@ -1,6 +1,6 @@
 # 10 — Testing with pytest & pydantic-settings, part 4 of 5: one test end to end, and dependency_overrides (FastAPI)
 
-This is part 4 of doc 10, which has 5 parts. This part covers one test followed fixture by fixture and SQL by SQL (section 8), and why `dependency_overrides` must be cleared (section 9). The section numbers carry on from the earlier parts. **Part 1**, `10 fastapi testing with pytest and pydantic-settings_1.md`: what doc 10 adds, the folder after doc 10, every new or changed file in full with line numbers, and the whole suite run (section 1). **Part 2**, `10 fastapi testing with pytest and pydantic-settings_2.md`: what a test is and what pytest does (section 2), environment variables, `.env` and `pydantic-settings` from zero (section 3), and why the environment is set before importing (section 4). **Part 3**, `10 fastapi testing with pytest and pydantic-settings_3.md`: fixtures and `conftest.py` from zero (section 5), event loops, the connection pool and `NullPool` (section 6), and cleaning the database with `TRUNCATE` (section 7). **Part 5**, `10 fastapi testing with pytest and pydantic-settings_5.md`: the doc's original sections, now numbered 10–15, and the interview and practice questions for the whole of doc 10.
+This is part 4 of doc 10, which has 5 parts. This part covers one test followed fixture by fixture and SQL by SQL ([section 8](#8-one-test-from-start-to-finish-every-fixture-request-and-sql-statement)), and why `dependency_overrides` must be cleared ([section 9](#9-dependency_overrides-must-be-undone-after-each-test)). The section numbers carry on from the earlier parts. **Part 1**, `10 fastapi testing with pytest and pydantic-settings_1.md`: what doc 10 adds, the folder after doc 10, every new or changed file in full with line numbers, and the whole suite run ([section 1](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_1.md#1-what-doc-10-adds-and-where-it-lives-the-folder-after-doc-10)). **Part 2**, `10 fastapi testing with pytest and pydantic-settings_2.md`: what a test is and what pytest does ([section 2](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_2.md#2-what-a-test-is-and-what-pytest-does-when-you-run-it)), environment variables, `.env` and `pydantic-settings` from zero ([section 3](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_2.md#3-settings-from-zero-environment-variables-the-env-file-and-pydantic-settings)), and why the environment is set before importing ([section 4](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_2.md#4-why-conftestpy-sets-the-environment-before-it-imports-anything)). **Part 3**, `10 fastapi testing with pytest and pydantic-settings_3.md`: fixtures and `conftest.py` from zero ([section 5](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_3.md#5-fixtures-and-conftestpy-from-zero)), event loops, the connection pool and `NullPool` ([section 6](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_3.md#6-event-loops-the-connection-pool-and-why-tests-use-nullpool)), and cleaning the database with `TRUNCATE` ([section 7](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_3.md#7-a-clean-database-for-every-test-delete-vs-truncate-restart-identity-and-cascade)). **Part 5**, `10 fastapi testing with pytest and pydantic-settings_5.md`: the doc's original sections, now numbered 10–15, and the interview and practice questions for the whole of doc 10.
 
 Everything below was run for real, with FastAPI `0.165.0`, pytest `9.1.1`, pydantic-settings `2.16.3` and PostgreSQL 16. Every printed line shown is the genuine output.
 
@@ -10,7 +10,7 @@ Everything below was run for real, with FastAPI `0.165.0`, pytest `9.1.1`, pydan
 
 ### Simple version
 
-This section follows **one** test, `test_transfer_rejects_insufficient_funds`, from the moment pytest picks it up to the moment it says "passed": which fixture runs, which request goes to which route, which SQL reaches PostgreSQL, with which values, and which `assert` checks what. It puts sections 2–7 together in one real run.
+This section follows **one** test, `test_transfer_rejects_insufficient_funds`, from the moment pytest picks it up to the moment it says "passed": which fixture runs, which request goes to which route, which SQL reaches PostgreSQL, with which values, and which `assert` checks what. It puts sections [2](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_2.md#2-what-a-test-is-and-what-pytest-does-when-you-run-it)–[7](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_3.md#7-a-clean-database-for-every-test-delete-vs-truncate-restart-identity-and-cascade) together in one real run.
 
 ### Real-life example
 
@@ -18,11 +18,11 @@ Following one parcel through a delivery company's tracking page: "picked up → 
 
 ### Real-world use case
 
-When a test fails at work and the reason isn't obvious, this is what you do: run just that one test (`pytest path::test_name`), with `-s` so its prints are shown, and turn on SQL logging, to see exactly what happened in which order. It's the test-suite version of the line-by-line traces in doc 06 section 10.
+When a test fails at work and the reason isn't obvious, this is what you do: run just that one test (`pytest path::test_name`), with `-s` so its prints are shown, and turn on SQL logging, to see exactly what happened in which order. It's the test-suite version of the line-by-line traces in [doc 06 section 10](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_4.md#10-three-routes-followed-line-by-line-easy-intermediate-advanced).
 
 ### Technical deep dive — proven for real
 
-**1. The test** (`tests/test_transfers.py`, lines 1–3 and 17–25; full file in section 1):
+**1. The test** (`tests/test_transfers.py`, lines 1–3 and 17–25; full file in [section 1](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_1.md#1-what-doc-10-adds-and-where-it-lives-the-folder-after-doc-10)):
 
 ```python
 # tests/test_transfers.py
@@ -185,7 +185,7 @@ What each part does:
     >> fixture _create_schema: setup done
     ```
 
-- **`_clean_db`** (lines 28–34) — `TRUNCATE accounts, users RESTART IDENTITY CASCADE`, then `COMMIT`. The database is now empty, with ids reset (section 7).
+- **`_clean_db`** (lines 28–34) — `TRUNCATE accounts, users RESTART IDENTITY CASCADE`, then `COMMIT`. The database is now empty, with ids reset ([section 7](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_3.md#7-a-clean-database-for-every-test-delete-vs-truncate-restart-identity-and-cascade)).
 - **`client`** (lines 37–41) — no SQL: it only starts the app inside a `TestClient`.
 - **`auth_headers`** (lines 44–49), first request, `POST /register`:
     - `SELECT ... FROM users WHERE users.username = $1` with `('fixtureuser',)` — doc 07's "is this username taken?" check.
@@ -212,7 +212,7 @@ What each part does:
 ### Connecting back
 
 - **The parcel's tracking page** is the output in piece 3: every scan (fixture, request, SQL statement) in order, with its values.
-- The fixture order is section 5's `--setup-show` and diagram; the `TRUNCATE` is section 7; the 422 is doc 08's handler, now checked automatically, as section 14 explains.
+- The fixture order is [section 5](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_3.md#5-fixtures-and-conftestpy-from-zero)'s `--setup-show` and diagram; the `TRUNCATE` is [section 7](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_3.md#7-a-clean-database-for-every-test-delete-vs-truncate-restart-identity-and-cascade); the 422 is doc 08's handler, now checked automatically, as [section 14](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_5.md#14-testing-the-real-protected-stateful-flows) explains.
 
 ---
 
@@ -220,7 +220,7 @@ What each part does:
 
 ### Simple version
 
-Doc 06 showed `app.dependency_overrides`: a dict on the app that says "when a route needs dependency X, give it Y instead". The in-memory test (section 15) uses it to swap the PostgreSQL repository for a Python dict.
+Doc 06 showed `app.dependency_overrides`: a dict on the app that says "when a route needs dependency X, give it Y instead". The in-memory test ([section 15](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_5.md#15-testing-the-account-routes-with-no-real-database-at-all)) uses it to swap the PostgreSQL repository for a Python dict.
 
 The catch: `dependency_overrides` belongs to the **`app` object**, and there is only one `app`, shared by every test in the run. pytest builds a fresh `client` for each test, but the `app` inside it is always the same object. So an override set in one test **stays there** for every test that runs after it — unless something removes it.
 
@@ -236,7 +236,7 @@ This is one of the most common ways tests "leak" into each other in FastAPI proj
 
 ### Technical deep dive — proven for real
 
-**1. The failure, as it really happened.** The full suite with the `client` fixture as section 12 shows it (no `clear()` line):
+**1. The failure, as it really happened.** The full suite with the `client` fixture as [section 12](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_5.md#12-a-real-pytest-suite-needs-its-own-database--and-its-own-event-loop-rules) shows it (no `clear()` line):
 
 ```
 $ pytest -v
@@ -320,7 +320,7 @@ The in-memory test's `lambda` (the function `lambda: shared_repo` from `test_acc
 - **The green box at the bottom is the fix**, in the real code of the `client` fixture: one line after `yield`, which runs after every test.
 - **The italic line** is the summary of the real runs in pieces 1–2 and 5.
 
-**5. The fix, and the proof.** `tests/conftest.py` lines 37–41 (full file in section 1):
+**5. The fix, and the proof.** `tests/conftest.py` lines 37–41 (full file in [section 1](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_1.md#1-what-doc-10-adds-and-where-it-lives-the-folder-after-doc-10)):
 
 ```python
 # tests/conftest.py (lines 37-41)
@@ -333,7 +333,7 @@ def client():
 
 What each part does:
 
-- `with TestClient(app) as c:` / `yield c` — unchanged from section 12: the test gets the client.
+- `with TestClient(app) as c:` / `yield c` — unchanged from [section 12](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_5.md#12-a-real-pytest-suite-needs-its-own-database--and-its-own-event-loop-rules): the test gets the client.
 - `app.dependency_overrides.clear()` — after the test (after `yield`) and after the app's shutdown (after the `with` block), empty the dict. `clear()` is the normal dict method that removes every key.
 - It runs in teardown, so it runs even if the test fails at an `assert` before its end.
 
@@ -347,12 +347,12 @@ tests/test_transfers.py::test_transfer_rejects_insufficient_funds PASSED [100%]
 ============================== 3 passed in 3.14s ===============================
 ```
 
-And the full suite gives `10 passed` (section 1).
+And the full suite gives `10 passed` ([section 1](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_1.md#1-what-doc-10-adds-and-where-it-lives-the-folder-after-doc-10)).
 
 ### Connecting back
 
 - **The printer left on yellow paper** is the leftover `lambda` in piece 3; **the next person's contract coming out yellow** is the transfer tests' `404`; **resetting the printer after every job** is `app.dependency_overrides.clear()` in the `client` fixture's teardown.
-- Doc 06 section 14 is where `dependency_overrides` was first shown; section 15 here is the original in-memory test.
+- [Doc 06 section 14](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_5.md#14-the-actual-proof-swapping-the-repository-with-appdependency_overrides) is where `dependency_overrides` was first shown; [section 15](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_5.md#15-testing-the-account-routes-with-no-real-database-at-all) here is the original in-memory test.
 
 ---
 

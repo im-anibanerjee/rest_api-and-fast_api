@@ -1,6 +1,6 @@
 # 10 — Testing with pytest & pydantic-settings, part 3 of 5: fixtures, event loops, and a clean database (FastAPI)
 
-This is part 3 of doc 10, which has 5 parts. This part covers fixtures and `conftest.py` from zero (section 5), event loops, the connection pool and `NullPool` (section 6), and cleaning the database with `TRUNCATE` (section 7). The section numbers carry on from the earlier parts. **Part 1**, `10 fastapi testing with pytest and pydantic-settings_1.md`: what doc 10 adds, the folder after doc 10, every new or changed file in full with line numbers, and the whole suite run (section 1). **Part 2**, `10 fastapi testing with pytest and pydantic-settings_2.md`: what a test is and what pytest does (section 2), environment variables, `.env` and `pydantic-settings` from zero (section 3), and why the environment is set before importing (section 4). **Part 4**, `10 fastapi testing with pytest and pydantic-settings_4.md`: one test followed fixture by fixture and SQL by SQL (section 8), and why `dependency_overrides` must be cleared (section 9). **Part 5**, `10 fastapi testing with pytest and pydantic-settings_5.md`: the doc's original sections, now numbered 10–15, and the interview and practice questions for the whole of doc 10.
+This is part 3 of doc 10, which has 5 parts. This part covers fixtures and `conftest.py` from zero ([section 5](#5-fixtures-and-conftestpy-from-zero)), event loops, the connection pool and `NullPool` ([section 6](#6-event-loops-the-connection-pool-and-why-tests-use-nullpool)), and cleaning the database with `TRUNCATE` ([section 7](#7-a-clean-database-for-every-test-delete-vs-truncate-restart-identity-and-cascade)). The section numbers carry on from the earlier parts. **Part 1**, `10 fastapi testing with pytest and pydantic-settings_1.md`: what doc 10 adds, the folder after doc 10, every new or changed file in full with line numbers, and the whole suite run ([section 1](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_1.md#1-what-doc-10-adds-and-where-it-lives-the-folder-after-doc-10)). **Part 2**, `10 fastapi testing with pytest and pydantic-settings_2.md`: what a test is and what pytest does ([section 2](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_2.md#2-what-a-test-is-and-what-pytest-does-when-you-run-it)), environment variables, `.env` and `pydantic-settings` from zero ([section 3](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_2.md#3-settings-from-zero-environment-variables-the-env-file-and-pydantic-settings)), and why the environment is set before importing ([section 4](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_2.md#4-why-conftestpy-sets-the-environment-before-it-imports-anything)). **Part 4**, `10 fastapi testing with pytest and pydantic-settings_4.md`: one test followed fixture by fixture and SQL by SQL ([section 8](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_4.md#8-one-test-from-start-to-finish-every-fixture-request-and-sql-statement)), and why `dependency_overrides` must be cleared ([section 9](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_4.md#9-dependency_overrides-must-be-undone-after-each-test)). **Part 5**, `10 fastapi testing with pytest and pydantic-settings_5.md`: the doc's original sections, now numbered 10–15, and the interview and practice questions for the whole of doc 10.
 
 Everything below was run for real, with FastAPI `0.165.0`, pytest `9.1.1`, pydantic-settings `2.16.3` and PostgreSQL 16. Every printed line shown is the genuine output.
 
@@ -34,7 +34,7 @@ Every real pytest suite is built from fixtures in `conftest.py`: a test client, 
 
 ### Technical deep dive — proven for real
 
-**1. The four fixtures in this app's `conftest.py`** (full file with line numbers in section 1):
+**1. The four fixtures in this app's `conftest.py`** (full file with line numbers in [section 1](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_1.md#1-what-doc-10-adds-and-where-it-lives-the-folder-after-doc-10)):
 
 | Fixture | Lines | Scope | Autouse | What the test receives | Setup (before `yield`) | Teardown (after `yield`) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -100,13 +100,13 @@ What each part does:
 - `client.post("/register", json=...)` — doc 07's register route; `json=` sends a JSON body.
 - `client.post("/token", data=...)` — doc 07's login route; `data=` sends a form, because `/token` reads `OAuth2PasswordRequestForm` (a form, not JSON).
 - `r.json()["access_token"]` — the token from the answer.
-- `return {"Authorization": f"Bearer {token}"}` — the header doc 07 section 6 showed; a test passes it as `headers=auth_headers`. Because `_clean_db` empties the `users` table before every test, registering `fixtureuser` again in the next test never clashes.
+- `return {"Authorization": f"Bearer {token}"}` — the header [doc 07 section 6](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#6-the-authorization-header-how-the-token-travels) showed; a test passes it as `headers=auth_headers`. Because `_clean_db` empties the `users` table before every test, registering `fixtureuser` again in the next test never clashes.
 
 ### Connecting back
 
 - **The booking form** is the test's parameter list; **the staff preparing the room** is the `SETUP` lines; **undoing it in reverse** is the `TEARDOWN` lines; **the water switched on once when the hotel opens** is `_create_schema` with `S` (session).
 - **The cleaner who comes without being asked** is `autouse=True` on `_clean_db`.
-- Section 12 has the original explanation of fixtures, scope and `yield`, with a small standalone proof (`session_counter` going 0 → 1).
+- [Section 12](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_5.md#12-a-real-pytest-suite-needs-its-own-database--and-its-own-event-loop-rules) has the original explanation of fixtures, scope and `yield`, with a small standalone proof (`session_counter` going 0 → 1).
 
 ---
 
@@ -206,7 +206,7 @@ What it shows:
 - **The last box and the bold line at the bottom** of each column are the results from the real output above.
 - **The italic line at the very bottom** links it to the tests: `_clean_db`'s `asyncio.run` (conftest line 33) is like loop #1, and each test's `TestClient` is like loop #2.
 
-**2. The same thing, in the real suite.** `TESTING=false` in front of `pytest` beats conftest's `setdefault("TESTING", "true")` (section 4), so the engine gets the normal pool:
+**2. The same thing, in the real suite.** `TESTING=false` in front of `pytest` beats conftest's `setdefault("TESTING", "true")` ([section 4](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_2.md#4-why-conftestpy-sets-the-environment-before-it-imports-anything)), so the engine gets the normal pool:
 
 ```
 $ TESTING=false pytest tests/test_accounts.py -q   (normal connection pool)
@@ -223,12 +223,12 @@ the other three:
 sqlalchemy.exc.InterfaceError: (sqlalchemy.dialects.postgresql.asyncpg.InterfaceError) cannot perform operation: another operation is in progress
 ```
 
-All four tests ended in **ERROR**, not FAILED: the problem happened in the `_clean_db` fixture (conftest line 32, the `TRUNCATE`), before the test functions even started. The first one is the "different loop" error from piece 1. The other three are the `InterfaceError` from section 12, `another operation is in progress`: the error itself says the connection they were handed was still marked as busy with an earlier operation — the one that failed in the first test. With `TESTING=true` (the conftest default), the same command gives 4 passed.
+All four tests ended in **ERROR**, not FAILED: the problem happened in the `_clean_db` fixture (conftest line 32, the `TRUNCATE`), before the test functions even started. The first one is the "different loop" error from piece 1. The other three are the `InterfaceError` from [section 12](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_5.md#12-a-real-pytest-suite-needs-its-own-database--and-its-own-event-loop-rules), `another operation is in progress`: the error itself says the connection they were handed was still marked as busy with an earlier operation — the one that failed in the first test. With `TESTING=true` (the conftest default), the same command gives 4 passed.
 
 ### Connecting back
 
 - **The bike kept on the rack** is the normal pool keeping connection `1320`; **the lock that only works in city A** is `attached to a different loop`; **a new bike for every rider** is `NullPool` opening `1323`, then `1326`.
-- Section 12 has the original story of these two errors, in the order they were hit while first building the suite.
+- [Section 12](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_5.md#12-a-real-pytest-suite-needs-its-own-database--and-its-own-event-loop-rules) has the original story of these two errors, in the order they were hit while first building the suite.
 
 ---
 
@@ -347,7 +347,7 @@ What it shows:
 - **Part 3:** no table in this app has a foreign key into `users` or `accounts` (0 rows), so `TRUNCATE users` on its own worked — no `CASCADE` needed.
 - **Part 4:** once a table *does* point into `accounts`, PostgreSQL refuses a plain `TRUNCATE accounts` (`cannot truncate a table referenced in a foreign key constraint`). With `CASCADE` it works, and says so: `truncate cascades to table "account_notes"` — and `notes_left` is 0.
 
-**A correction to section 13.** Section 13 (the original text) says `accounts.user_id` is a foreign key pointing at `users.id` in this app. Part 3 shows that isn't so: this app's `Account` model (in `app/models.py`) has only `id`, `holder` and `balance`, and no foreign keys exist between the two tables. The `cannot truncate` error shown in section 13 is real, but it came from a separate practice database (`truncate_demo`) whose `accounts` table does have a `user_id` column — that database still exists on the machine used for these docs, and its `accounts` table has the constraint `accounts_user_id_fkey`. Section 13's main point still holds: in this app `CASCADE` is a safety net for the future, and Part 4 above shows it doing real work as soon as a table points into `accounts`.
+**A correction to [section 13](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_5.md#13-a-second-real-gotcha-tests-leaking-state-into-each-other).** [Section 13](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_5.md#13-a-second-real-gotcha-tests-leaking-state-into-each-other) (the original text) says `accounts.user_id` is a foreign key pointing at `users.id` in this app. Part 3 shows that isn't so: this app's `Account` model (in `app/models.py`) has only `id`, `holder` and `balance`, and no foreign keys exist between the two tables. The `cannot truncate` error shown in [section 13](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_5.md#13-a-second-real-gotcha-tests-leaking-state-into-each-other) is real, but it came from a separate practice database (`truncate_demo`) whose `accounts` table does have a `user_id` column — that database still exists on the machine used for these docs, and its `accounts` table has the constraint `accounts_user_id_fkey`. [Section 13](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_5.md#13-a-second-real-gotcha-tests-leaking-state-into-each-other)'s main point still holds: in this app `CASCADE` is a safety net for the future, and Part 4 above shows it doing real work as soon as a table points into `accounts`.
 
 **2. Why the tests depend on this.** These lines in the test files only pass because `_clean_db` runs before them:
 
@@ -358,9 +358,9 @@ What it shows:
 
 ### Connecting back
 
-- **Wiping the board before each class** is `_clean_db` running before every test (it's `F`, function scope, and autouse — section 5); **resetting the page number** is `RESTART IDENTITY` (id 1 instead of id 3 in Parts 1–2); **throwing away the sticky note that points at the board** is `CASCADE` in Part 4.
-- Section 13 is the original story of the leak this fixes: `assert [{'id': 1, ...}] == []`.
+- **Wiping the board before each class** is `_clean_db` running before every test (it's `F`, function scope, and autouse — [section 5](#5-fixtures-and-conftestpy-from-zero)); **resetting the page number** is `RESTART IDENTITY` (id 1 instead of id 3 in Parts 1–2); **throwing away the sticky note that points at the board** is `CASCADE` in Part 4.
+- [Section 13](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_5.md#13-a-second-real-gotcha-tests-leaking-state-into-each-other) is the original story of the leak this fixes: `assert [{'id': 1, ...}] == []`.
 
 ---
 
-*Continued in part 4, `10 fastapi testing with pytest and pydantic-settings_4.md`: one test followed fixture by fixture and SQL by SQL (section 8), and why `dependency_overrides` must be cleared (section 9).*
+*Continued in part 4, `10 fastapi testing with pytest and pydantic-settings_4.md`: one test followed fixture by fixture and SQL by SQL ([section 8](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_4.md#8-one-test-from-start-to-finish-every-fixture-request-and-sql-statement)), and why `dependency_overrides` must be cleared ([section 9](10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_4.md#9-dependency_overrides-must-be-undone-after-each-test)).*

@@ -10,9 +10,9 @@ Everything below was run for real, against a real PostgreSQL database, using Ale
 
 ## Before anything else: where Alembic fits next to FastAPI and SQLAlchemy
 
-A common misunderstanding to clear up first: `create_all` (doc 04) does **not** create a fresh database every time. It only creates tables that are missing, and it never changes a table that already exists (doc 04's second-start log shows the first part, and section 1 below proves the second). That second part is exactly why Alembic is needed.
+A common misunderstanding to clear up first: `create_all` (doc 04) does **not** create a fresh database every time. It only creates tables that are missing, and it never changes a table that already exists (doc 04's second-start log shows the first part, and [section 1](#1-the-problem-create_all-doesnt-solve) below proves the second). That second part is exactly why Alembic is needed.
 
-Everything below was run for real on a copy of this Accounts app, against a real PostgreSQL database. It was a separate, fresh run from the one in sections 3–4 (in part 2), so its revision IDs (`d345b25d84fc`, `bcffdaf47eb1`) are different from theirs — Alembic makes new random IDs on every run.
+Everything below was run for real on a copy of this Accounts app, against a real PostgreSQL database. It was a separate, fresh run from the one in sections [3](05%20fastapi%20alembic%20migrations_2.md#3-generating-and-applying-the-first-real-migration)–[4](05%20fastapi%20alembic%20migrations_2.md#4-a-real-schema-change-adding-a-column-with-existing-data-already-in-the-table) (in part 2), so its revision IDs (`d345b25d84fc`, `bcffdaf47eb1`) are different from theirs — Alembic makes new random IDs on every run.
 
 ### Simple version
 
@@ -65,7 +65,7 @@ app/
     main.py, models.py, dependencies.py   <- the app, unchanged
 ```
 
-You edit `env.py` once, with the same two lines section 2 explains in detail:
+You edit `env.py` once, with the same two lines [section 2](#2-setting-alembic-up-against-this-app) explains in detail:
 
 ```python
 from app.models import Base
@@ -196,7 +196,7 @@ UPDATE accounts SET holder = UPPER(holder);
 | Its job | read and write rows (`INSERT`, `SELECT`, `UPDATE`) | change table shapes (`CREATE TABLE`, `ALTER TABLE`, `DROP COLUMN`) |
 | You write | routes, models | nothing at first: autogenerate writes `upgrade()`/`downgrade()`, and you read them and fix them if needed |
 
-That's also why section 6 (in part 2) removes `create_all` from `main.py`'s `lifespan`: once Alembic owns the table shapes, the app shouldn't also be creating tables.
+That's also why [section 6](05%20fastapi%20alembic%20migrations_2.md#6-what-changed-in-appmainpy) (in part 2) removes `create_all` from `main.py`'s `lifespan`: once Alembic owns the table shapes, the app shouldn't also be creating tables.
 
 ### Connecting back
 
@@ -382,7 +382,7 @@ Generating alembic/versions/e50506920b70_create_accounts_table.py ...  done
 ### Simple version
 
 - **Many models in one file: yes.** `models.py` can hold as many model classes as you like. Each class is one table. They all inherit from the same `Base`, and that's how SQLAlchemy and Alembic find all of them.
-- **`create_all` first, Alembic later: no — pick one.** FastAPI itself never creates tables. In doc 04 it was *our* `lifespan` code calling SQLAlchemy's `create_all`. Once a project uses Alembic, Alembic creates even the very first tables, and `create_all` is removed (section 6, in part 2). Mixing the two leaves Alembic's history with no record of how the tables were made, which breaks every new database (proven below).
+- **`create_all` first, Alembic later: no — pick one.** FastAPI itself never creates tables. In doc 04 it was *our* `lifespan` code calling SQLAlchemy's `create_all`. Once a project uses Alembic, Alembic creates even the very first tables, and `create_all` is removed ([section 6](05%20fastapi%20alembic%20migrations_2.md#6-what-changed-in-appmainpy), in part 2). Mixing the two leaves Alembic's history with no record of how the tables were made, which breaks every new database (proven below).
 - **Where Alembic runs: a terminal.** A person types `alembic ...` in a terminal, from the project folder (where `alembic.ini` is). The app never runs these commands. In real deployments, the same command is usually put in a start-up script so it runs automatically just before the app starts — still a terminal command, just typed by a script instead of a person.
 - **The routers *and* `env.py` both import `models.py`: yes, for different jobs.** The routers use the model *classes* (`Account`, `Transfer`) to read and write rows. `env.py` uses `Base` to learn the table *shapes*. The app and Alembic are two separate programs, so each one loads `models.py` for itself.
 
@@ -546,7 +546,7 @@ Running upgrade  -> c4db74d1fde9, create tables
  public | alembic_version | table | postgres
 ```
 
-The upgrade "worked", but the new database has **no `accounts`, `users` or `transfers` table at all** — because the history says the first step was "do nothing". That's why, in a project that uses Alembic, the very first tables come from the first migration (section 3, in part 2) and `create_all` is taken out of the app (section 6, in part 2).
+The upgrade "worked", but the new database has **no `accounts`, `users` or `transfers` table at all** — because the history says the first step was "do nothing". That's why, in a project that uses Alembic, the very first tables come from the first migration ([section 3](05%20fastapi%20alembic%20migrations_2.md#3-generating-and-applying-the-first-real-migration), in part 2) and `create_all` is taken out of the app ([section 6](05%20fastapi%20alembic%20migrations_2.md#6-what-changed-in-appmainpy), in part 2).
 
 **3. Where Alembic commands run.** In a terminal, from the project folder — on Windows that's PowerShell or the VS Code terminal, with your virtual environment active. Typed by a person, they look like every command in this doc:
 
@@ -614,7 +614,7 @@ The migration files in `alembic/versions/` are made by one Alembic command and r
 
 - **Made:** `alembic revision --autogenerate -m "..."` writes a new file with `def upgrade()` and `def downgrade()` already filled in. `alembic revision -m "..."` (no `--autogenerate`) writes the same file, but both functions only say `pass`, so you write them yourself.
 - **Run:** `alembic upgrade head` calls the `upgrade()` functions, and `alembic downgrade -1` calls a `downgrade()` function. You never call them yourself.
-- **Your part:** open the file after it's made and read it, because autogenerate can get things wrong. Section 5's rename gotcha (in part 2) is exactly that case.
+- **Your part:** open the file after it's made and read it, because autogenerate can get things wrong. [Section 5](05%20fastapi%20alembic%20migrations_2.md#5-the-real-gotcha-autogenerate-doesnt-understand-rename-and-it-can-go-two-different-ways)'s rename gotcha (in part 2) is exactly that case.
 
 ### Real-life example
 
@@ -677,4 +677,4 @@ This is where you'd write something like `op.execute("UPDATE ...")` yourself, as
 
 ---
 
-*Continued in part 2, `05 fastapi alembic migrations_2.md`: section 3 (generating and applying the first real migration) onward, plus the interview and practice questions for all of doc 05.*
+*Continued in part 2, `05 fastapi alembic migrations_2.md`: [section 3](05%20fastapi%20alembic%20migrations_2.md#3-generating-and-applying-the-first-real-migration) (generating and applying the first real migration) onward, plus the interview and practice questions for all of doc 05.*

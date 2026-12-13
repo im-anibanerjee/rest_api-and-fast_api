@@ -1,6 +1,6 @@
 # 11 — Middleware in Depth, part 2 of 2: built-in middleware, pure ASGI, and choosing the right tool (FastAPI)
 
-This is part 2 of doc 11. **Part 1**, `11 fastapi middleware in depth_1.md`, covers what middleware is and how to write your own, the order several middlewares run in, stopping a request early, `request.state`, and what middleware sees when something goes wrong (sections 1–6). This part picks up at section 7 — the section numbers carry on from part 1 — and ends with the follow-up, interview and practice questions for the whole of doc 11.
+This is part 2 of doc 11. **Part 1**, `11 fastapi middleware in depth_1.md`, covers what middleware is and how to write your own, the order several middlewares run in, stopping a request early, `request.state`, and what middleware sees when something goes wrong (sections [1](11%20fastapi%20middleware%20in%20depth_1.md#1-what-middleware-actually-is)–[6](11%20fastapi%20middleware%20in%20depth_1.md#6-what-middleware-sees-when-something-goes-wrong)). This part picks up at [section 7](#7-built-in-middleware-cors-the-one-your-react-frontend-needs) — the section numbers carry on from part 1 — and ends with the follow-up, interview and practice questions for the whole of doc 11.
 
 Everything below was run for real, with FastAPI `0.165.0` and Starlette `1.7.0`, using FastAPI's own `TestClient`. Every printed line and every response shown is the genuine output.
 
@@ -477,15 +477,15 @@ Everyone passes the lobby guard; only some people go through the server-room doo
 
 **Follow-up question: "A route didn't exist, so why did my middleware still run for it?"**
 
-Because routing — finding which route matches the method and path — happens *inside* `call_next`. The middleware runs before anyone knows whether a matching route exists. Section 2's `/nope` (in part 1) and section 10's `/does-not-exist` both show the middleware running for a `404`.
+Because routing — finding which route matches the method and path — happens *inside* `call_next`. The middleware runs before anyone knows whether a matching route exists. [Section 2](11%20fastapi%20middleware%20in%20depth_1.md#2-the-short-way-appmiddlewarehttp)'s `/nope` (in part 1) and [section 10](#10-middleware-or-dependency-choosing-the-right-tool)'s `/does-not-exist` both show the middleware running for a `404`.
 
 **Follow-up question: "Does CORS protect my API from other people calling it?"**
 
-No. Section 7's case 2 shows the server still answering `200`, with the data, to a request from another website; only the browser refuses to let that website's JavaScript read it. And `curl`, Postman, scripts and other servers don't apply CORS at all (case 6). To control *who* may use the API, you need authentication — doc 07's JWT login, or doc 03's API key.
+No. [Section 7](#7-built-in-middleware-cors-the-one-your-react-frontend-needs)'s case 2 shows the server still answering `200`, with the data, to a request from another website; only the browser refuses to let that website's JavaScript read it. And `curl`, Postman, scripts and other servers don't apply CORS at all (case 6). To control *who* may use the API, you need authentication — doc 07's JWT login, or doc 03's API key.
 
 **Follow-up question: "Doc 08 already had `RequestTimingMiddleware`. Is that a different kind of middleware?"**
 
-No, it's exactly section 3's class style (in part 1) (`BaseHTTPMiddleware` with a `dispatch` method). Section 6 (in part 1) shows its one weak spot: for a request that crashes, the code after `call_next` never runs, so that request gets no `X-Process-Time-Ms` header and no log line. Wrapping its `call_next` in `try`/`except` — practice question 3 below — fixes that.
+No, it's exactly [section 3](11%20fastapi%20middleware%20in%20depth_1.md#3-the-class-way-basehttpmiddleware-with-its-own-settings)'s class style (in part 1) (`BaseHTTPMiddleware` with a `dispatch` method). [Section 6](11%20fastapi%20middleware%20in%20depth_1.md#6-what-middleware-sees-when-something-goes-wrong) (in part 1) shows its one weak spot: for a request that crashes, the code after `call_next` never runs, so that request gets no `X-Process-Time-Ms` header and no log line. Wrapping its `call_next` in `try`/`except` — practice question 3 below — fixes that.
 
 ---
 
@@ -535,7 +535,7 @@ curl -i http://127.0.0.1:8000/accounts -H "Origin: http://localhost:5173"
 
 ## How the output in this doc was actually captured
 
-Every code block in this doc is a complete, standalone file that was actually run with `python3`, with FastAPI `0.165.0` and Starlette `1.7.0`, and every output block is that run's genuine printed output — nothing was written by hand or predicted. Requests were sent with FastAPI's in-process `TestClient`, which drives the full middleware stack exactly as a real server would; nothing in this doc depends on real network timing (the one kind of claim doc 08 found `TestClient` can't prove honestly). Browser behaviour in section 7 was played by setting the same `Origin` and `Access-Control-Request-*` headers a real browser sends; what the browser *does* with the response (blocking or allowing the page's JavaScript) is browser behaviour described from the response headers, not something `TestClient` itself enforces.
+Every code block in this doc is a complete, standalone file that was actually run with `python3`, with FastAPI `0.165.0` and Starlette `1.7.0`, and every output block is that run's genuine printed output — nothing was written by hand or predicted. Requests were sent with FastAPI's in-process `TestClient`, which drives the full middleware stack exactly as a real server would; nothing in this doc depends on real network timing (the one kind of claim doc 08 found `TestClient` can't prove honestly). Browser behaviour in [section 7](#7-built-in-middleware-cors-the-one-your-react-frontend-needs) was played by setting the same `Origin` and `Access-Control-Request-*` headers a real browser sends; what the browser *does* with the response (blocking or allowing the page's JavaScript) is browser behaviour described from the response headers, not something `TestClient` itself enforces.
 
 ---
 

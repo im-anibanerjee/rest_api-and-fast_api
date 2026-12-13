@@ -1,6 +1,6 @@
 # 01 — Swagger UI Walkthrough (FastAPI)
 
-This is a companion doc to "01 fastapi http fundamentals.md" — it does not teach any new HTTP concepts, it teaches you how to *read and drive the screen* you already have open at `/docs`. Every screenshot in section 3 is real, freshly captured against the exact demo app from doc 01's section 2, run for real and clicked through for real. Every screenshot in section 4 is one you captured yourself against your own practice file, over the course of this session.
+This is a companion doc to "01 fastapi http fundamentals.md" — it does not teach any new HTTP concepts, it teaches you how to *read and drive the screen* you already have open at `/docs`. Every screenshot in [section 3](#3-walkthrough--the-original-demo-app-from-doc-01) is real, freshly captured against the exact demo app from [doc 01's section 2](01%20fastapi%20http%20fundamentals.md#2-the-demo-app), run for real and clicked through for real. Every screenshot in [section 4](#4-walkthrough--your-own-code) is one you captured yourself against your own practice file, over the course of this session.
 
 Goal of this doc: stop treating the Swagger page as "a thing that happened to open" and start treating it as a tool — know what every piece of it means, and know how to make a real HTTP call through it without writing a single line of `curl` or Python.
 
@@ -18,7 +18,7 @@ Connecting back: so when you see `/docs` show a `PATCH /accounts/{account_id}/ho
 
 ## 2. Anatomy of the page, piece by piece
 
-This section explains every element you'll see, in the order they usually appear on screen. Read this once, then use it as a reference while you work through sections 3 and 4.
+This section explains every element you'll see, in the order they usually appear on screen. Read this once, then use it as a reference while you work through sections [3](#3-walkthrough--the-original-demo-app-from-doc-01) and [4](#4-walkthrough--your-own-code).
 
 ### The header
 
@@ -75,7 +75,7 @@ Scroll (or click) all the way down and you'll find a **Schemas** section listing
 
 ## 3. Walkthrough — the original demo app from doc 01
 
-Everything in this section was run against the unmodified demo app from doc 01, section 2 (same `app.py`, same routes, same in-memory accounts). Nothing here is special-cased or simplified for this doc — it's the literal page you'd see if you ran that exact code and opened `/docs`.
+Everything in this section was run against the unmodified demo app from [doc 01, section 2](01%20fastapi%20http%20fundamentals.md#2-the-demo-app) (same `app.py`, same routes, same in-memory accounts). Nothing here is special-cased or simplified for this doc — it's the literal page you'd see if you ran that exact code and opened `/docs`.
 
 ### Overview
 
@@ -138,7 +138,7 @@ Execute pressed. Server response: `201`, body `{"id": 3, "holder": "Dev Patel", 
 
 ![POST /accounts 422](../diagrams/post_accounts_422.png)
 
-Same endpoint, this time the body was edited down to `{"holder": "No Balance Field"}` — missing the required `balance` field entirely — and Execute pressed again. Server response: `422`, with a body shaped exactly like the `HTTPValidationError`/`ValidationError` schemas from section 2 — `"loc": ["body", "balance"]` pinpoints exactly which field was the problem, `"msg": "Field required"` says why. This 422 was never written by hand anywhere in `app.py` — FastAPI generates it automatically the instant Pydantic validation fails, before your function body even runs.
+Same endpoint, this time the body was edited down to `{"holder": "No Balance Field"}` — missing the required `balance` field entirely — and Execute pressed again. Server response: `422`, with a body shaped exactly like the `HTTPValidationError`/`ValidationError` schemas from [section 2](#2-anatomy-of-the-page-piece-by-piece) — `"loc": ["body", "balance"]` pinpoints exactly which field was the problem, `"msg": "Field required"` says why. This 422 was never written by hand anywhere in `app.py` — FastAPI generates it automatically the instant Pydantic validation fails, before your function body even runs.
 
 ### GET /accounts/{account_id} — a real 404
 
@@ -190,7 +190,7 @@ Same "Demo Accounts API" title (you kept `FastAPI(title="Demo Accounts API")` fr
 
 ![your GET /accounts/{id}](../diagrams/your_get_account_expanded.png)
 
-Same shape as section 3's `GET` walkthrough — one required path parameter, `account_id`, type `integer`. Still in read-only mode here (Try it out not yet clicked) — box is greyed out, no Execute button yet.
+Same shape as [section 3](#3-walkthrough--the-original-demo-app-from-doc-01)'s `GET` walkthrough — one required path parameter, `account_id`, type `integer`. Still in read-only mode here (Try it out not yet clicked) — box is greyed out, no Execute button yet.
 
 ### PATCH /accounts/{account_id}/holder — a real executed call
 
@@ -202,7 +202,7 @@ This is a completed run of your Q1 endpoint: `account_id` was `2`, Execute was p
 
 ![your PUT balance example](../diagrams/your_put_balance_example.png)
 
-Still in read-only mode, showing the default Example Value `{"balance": 0}` for your `AccountUpdate` model's one field. Worth clicking the "Schema" tab next to "Example Value" here (not shown in this screenshot, but it's the same tab described in section 2) — for your file specifically, it will show `balance* number ≥ 0`, which is the visual rendering of your `Field(ge=0)` constraint. That `≥ 0` badge is a useful self-check: it tells you, just by looking at the page, that FastAPI/Pydantic will reject a negative balance *before* your own `not_neg_balanace` validator ever gets a chance to run — more on why that matters below, in section 5.
+Still in read-only mode, showing the default Example Value `{"balance": 0}` for your `AccountUpdate` model's one field. Worth clicking the "Schema" tab next to "Example Value" here (not shown in this screenshot, but it's the same tab described in [section 2](#2-anatomy-of-the-page-piece-by-piece)) — for your file specifically, it will show `balance* number ≥ 0`, which is the visual rendering of your `Field(ge=0)` constraint. That `≥ 0` badge is a useful self-check: it tells you, just by looking at the page, that FastAPI/Pydantic will reject a negative balance *before* your own `not_neg_balanace` validator ever gets a chance to run — more on why that matters below, in [section 5](#5-how-to-try-this-yourself).
 
 ### Schemas — your models
 
@@ -231,11 +231,11 @@ What each part does:
 
 ![your DELETE endpoint](../diagrams/your_delete_endpoint.png)
 
-Collapsed red bar, same shape as section 3 — nothing unusual here, just confirming your own `DELETE` route renders with the same red-for-DELETE color convention as every other FastAPI project.
+Collapsed red bar, same shape as [section 3](#3-walkthrough--the-original-demo-app-from-doc-01) — nothing unusual here, just confirming your own `DELETE` route renders with the same red-for-DELETE color convention as every other FastAPI project.
 
 ## 5. How to try this yourself
 
-To reproduce anything in section 3 against doc 01's own demo app: copy the app code from "01 fastapi http fundamentals.md" section 2 into a file, then from that folder run:
+To reproduce anything in [section 3](#3-walkthrough--the-original-demo-app-from-doc-01) against doc 01's own demo app: copy the app code from "01 fastapi http fundamentals.md" [section 2](01%20fastapi%20http%20fundamentals.md#2-the-demo-app) into a file, then from that folder run:
 
 ```
 uvicorn app:app --reload
@@ -243,7 +243,7 @@ uvicorn app:app --reload
 
 (swap `app:app` for whatever your actual filename is, same as the "module:variable" pattern you already used for your own practice file), then open `http://127.0.0.1:8000/docs` in a browser.
 
-To redo section 4 against your own file, you already know the command — it's the same one you used to get these screenshots in the first place:
+To redo [section 4](#4-walkthrough--your-own-code) against your own file, you already know the command — it's the same one you used to get these screenshots in the first place:
 
 ```
 uvicorn "01 fastapi http fundamentals:app" --reload

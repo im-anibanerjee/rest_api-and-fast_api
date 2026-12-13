@@ -4,7 +4,7 @@ This is doc 6, and it's a different kind of doc than 03–05. Those were each ab
 
 Everything below is the real doc 04/05 Accounts API, restructured into these layers, run for real against the same PostgreSQL database — plus a real attempt (including a real bug that showed up and had to be fixed) at proving the whole point of the pattern: that the actual database can be swapped out for a fake one without touching a single route.
 
-This is part 1 of doc 06, which has five parts. **Part 1**, `06 fastapi layered architecture and repository pattern_1.md`: what doc 06 is doing, the four layers, the new folders, how the router connects, and why a service (sections 1–5). **Part 2**, `06 fastapi layered architecture and repository pattern_2.md`: why a repository, why a domain, and whether you need them at all (sections 6–8). **Part 3**, `06 fastapi layered architecture and repository pattern_3.md`: the whole application, file by file, run end to end (section 9). **Part 4**, `06 fastapi layered architecture and repository pattern_4.md`: three routes followed line by line — easy, intermediate and advanced (section 10). **Part 5**, `06 fastapi layered architecture and repository pattern_5.md`: why split into layers, the repository interface, the wiring, swapping the repository (sections 11–14), and the interview and practice questions.
+This is part 1 of doc 06, which has five parts. **Part 1**, `06 fastapi layered architecture and repository pattern_1.md`: what doc 06 is doing, the four layers, the new folders, how the router connects, and why a service (sections [1](#1-what-doc-06-is-doing-and-how-its-different)–[5](#5-why-a-service-and-not-just-depends)). **Part 2**, `06 fastapi layered architecture and repository pattern_2.md`: why a repository, why a domain, and whether you need them at all (sections [6](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_2.md#6-why-a-repository-and-why-the-abstract-class-in-basepy)–[8](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_2.md#8-do-you-need-a-repository-and-a-domain-at-all)). **Part 3**, `06 fastapi layered architecture and repository pattern_3.md`: the whole application, file by file, run end to end ([section 9](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_3.md#9-the-whole-application-file-by-file-run-end-to-end)). **Part 4**, `06 fastapi layered architecture and repository pattern_4.md`: three routes followed line by line — easy, intermediate and advanced ([section 10](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_4.md#10-three-routes-followed-line-by-line-easy-intermediate-advanced)). **Part 5**, `06 fastapi layered architecture and repository pattern_5.md`: why split into layers, the repository interface, the wiring, swapping the repository (sections [11](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_5.md#11-why-split-into-layers-at-all)–[14](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_5.md#14-the-actual-proof-swapping-the-repository-with-appdependency_overrides)), and the interview and practice questions.
 
 **Common questions about this doc, and where each one is answered:**
 
@@ -99,7 +99,7 @@ What each part does:
 - `<--Account--` — the domain `Account` is handed back up, layer by layer. Nobody calls it; everybody passes it.
 - `<--JSON--` — the router's `response_model=AccountOut` turns the `Account` into JSON.
 
-**2. What each layer is, in code.** The full files are in section 9 (in part 3). Here is the one piece of each that shows its job.
+**2. What each layer is, in code.** The full files are in [section 9](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_3.md#9-the-whole-application-file-by-file-run-end-to-end) (in part 3). Here is the one piece of each that shows its job.
 
 *Router* — HTTP only:
 
@@ -141,7 +141,7 @@ async def create_account(
 
 What each part does:
 
-- `from app.dependencies import ... get_account_service` — `get_account_service` is defined in `app/dependencies.py` (section 4); this line brings it into the router.
+- `from app.dependencies import ... get_account_service` — `get_account_service` is defined in `app/dependencies.py` ([section 4](#4-how-the-router-connects-to-every-layer)); this line brings it into the router.
 - `from app.services.account_service import AccountService` — the service class, used as the type of `service`.
 - `from app.domain.account import Account` — the domain `Account`, used as a type in the other routes.
 - `class AccountIn(BaseModel)`, `class AccountOut(BaseModel)` — defined right here in the router file, so they need no import: `AccountIn` is the JSON coming in, `AccountOut` the JSON going out.
@@ -299,12 +299,12 @@ class Account:
 What each part does:
 
 - `from dataclasses import dataclass` — Python's built-in `dataclass` helper; the only import this file has.
-- `@dataclass` — writes `__init__`, `__repr__` and `__eq__` for you (explained in section 11, in part 5).
+- `@dataclass` — writes `__init__`, `__repr__` and `__eq__` for you (explained in [section 11](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_5.md#11-why-split-into-layers-at-all), in part 5).
 - `id`, `holder`, `balance` — the three facts that make an account. No table name, no columns, no FastAPI, no Pydantic.
 
 ### Connecting back
 
-- **The parcel** from the simple version is the domain `Account`: in section 9's trace (in part 3), it's the thing in steps 5 and 9 being handed back up.
+- **The parcel** from the simple version is the domain `Account`: in [section 9](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_3.md#9-the-whole-application-file-by-file-run-end-to-end)'s trace (in part 3), it's the thing in steps 5 and 9 being handed back up.
 - **The waiter, the chef and the storeroom keeper** are the router, the service and the repository: piece 1's arrows are them passing the order down and the dish back up.
 
 ---
@@ -319,7 +319,7 @@ What each part does:
 
 ### Real-life example
 
-In the restaurant from section 2:
+In the restaurant from [section 2](#2-the-four-layers-in-plain-words):
 
 - **The warehouse's stock sheet = `models.py`.** How the warehouse records rice in its own system: shelf code, batch number. Only the storeroom keeper reads that sheet. The chef never sees it.
 
@@ -382,7 +382,7 @@ What each part does:
 - `__init__.py` in each new folder — the same empty marker file doc 03 explained, so `from app.services.account_service import AccountService` works.
 - `models.py` — still here, still the database table. Nothing moved out of it.
 - `routers/accounts.py` — same routes as before, but its body now calls the service instead of SQLAlchemy.
-- `routers/transfers.py` — left alone on purpose (see the scope note in section 13, in part 5).
+- `routers/transfers.py` — left alone on purpose (see the scope note in [section 13](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_5.md#13-wiring-it-together-the-one-line-that-decides-the-backing-store), in part 5).
 
 The same files, sorted by layer:
 
@@ -464,7 +464,7 @@ app/services/account_service.py:1:from app.domain.account import Account
 
 Only one line in the accounts code imports `app.models`: line 5 of `sqlalchemy_repo.py`. That file is the border. Its `_to_domain()` turns the table row into the plain `Account`, and nothing above it ever sees a database object. (Outside the accounts code, `alembic/env.py` still imports `Base` from `app.models` to read the table shapes, and `routers/transfers.py` still uses it directly — both unchanged from doc 05.)
 
-**3. Where `get_account_service`, `AccountIn` and `AccountService` come from.** Every name the router uses, and the file it lives in (this is the full router file from section 9, which also has a `withdraw` route):
+**3. Where `get_account_service`, `AccountIn` and `AccountService` come from.** Every name the router uses, and the file it lives in (this is the full router file from [section 9](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_3.md#9-the-whole-application-file-by-file-run-end-to-end), which also has a `withdraw` route):
 
 | Name used in `routers/accounts.py` | Defined in | How the router gets it |
 |---|---|---|
@@ -484,7 +484,7 @@ Every code piece in this doc now shows its `import` lines, so you can always see
 ### Connecting back
 
 - **The warehouse stock sheet** is `models.py`, and the recipe card is `domain/account.py`: piece 2's `grep` showed that only the storeroom keeper (`sqlalchemy_repo.py`) reads the stock sheet.
-- **The new drawers** from section 1 are the new folders in piece 1: nothing was taken out of `models.py`, and every name's home is in piece 3's table.
+- **The new drawers** from [section 1](#1-what-doc-06-is-doing-and-how-its-different) are the new folders in piece 1: nothing was taken out of `models.py`, and every name's home is in piece 3's table.
 
 ---
 
@@ -496,13 +496,13 @@ Every code piece in this doc now shows its `import` lines, so you can always see
 
 ### Real-life example
 
-In the restaurant from section 2:
+In the restaurant from [section 2](#2-the-four-layers-in-plain-words):
 
 - **The shift rota = `Depends` in `dependencies.py`.** At the start of every order it decides who works with whom: "this waiter takes orders to this chef, and this chef uses this storeroom." The rota connects the people. It doesn't decide the rules for the food — that's the chef.
 
 ### Real-world use case
 
-This chain is also what makes testing easy at work: the route only asks for `get_account_service`, so a test can replace one link of the chain (the repository) and the route never knows. Section 14 (in part 5) does exactly that.
+This chain is also what makes testing easy at work: the route only asks for `get_account_service`, so a test can replace one link of the chain (the repository) and the route never knows. [Section 14](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_5.md#14-the-actual-proof-swapping-the-repository-with-appdependency_overrides) (in part 5) does exactly that.
 
 ### Technical deep dive — proven for real
 
@@ -543,7 +543,7 @@ What each part does:
 - The `from app.repositories...` and `from app.services...` lines — `dependencies.py` is the one file that imports the real repository *and* the service, because it's the file that connects them.
 - `DATABASE_URL`, `engine`, `SessionLocal` — unchanged from doc 04.
 - `get_db()` — unchanged from doc 04. Opens one database session per request.
-- `get_account_repository(db = Depends(get_db))` — receives that session and wraps it in the real repository. This is the *only* line in the app that picks PostgreSQL. Section 14 (in part 5) swaps it for the in-memory one without touching anything else.
+- `get_account_repository(db = Depends(get_db))` — receives that session and wraps it in the real repository. This is the *only* line in the app that picks PostgreSQL. [Section 14](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_5.md#14-the-actual-proof-swapping-the-repository-with-appdependency_overrides) (in part 5) swaps it for the in-memory one without touching anything else.
 - `get_account_service(repo = Depends(get_account_repository))` — receives the repository and wraps it in the service. **This is the `get_account_service` that `routers/accounts.py` imports.**
 - And in the router, `service: AccountService = Depends(get_account_service)` — the route asks for the last link of the chain. FastAPI walks the chain backwards for it: to build the service it needs a repository, to build the repository it needs a session.
 
@@ -602,7 +602,7 @@ Real output:
 
 (The `id` is 2 because an earlier test had already saved one account in this database.) The session went into the repository, the repository went into the service, and the service went into the route — all by `Depends`, with no `SqlAlchemyAccountRepository(...)` or `AccountService(...)` written inside any route.
 
-Step B, proven for real. This script replaces the repository with a printing in-memory one (the same `dependency_overrides` as section 14, in part 5) and adds prints around the service's `create_account`:
+Step B, proven for real. This script replaces the repository with a printing in-memory one (the same `dependency_overrides` as [section 14](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_5.md#14-the-actual-proof-swapping-the-repository-with-appdependency_overrides), in part 5) and adds prints around the service's `create_account`:
 
 ```python
 # trace_one_request.py
@@ -669,7 +669,7 @@ Down through router → service → repository, and the same domain `Account(id=
 
 ### Connecting back
 
-- **Section 14 (in part 5)** uses this wiring for its real purpose: one `dependency_overrides` line replaces the repository, and the router, the service and the domain don't change at all.
+- **[Section 14](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_5.md#14-the-actual-proof-swapping-the-repository-with-appdependency_overrides) (in part 5)** uses this wiring for its real purpose: one `dependency_overrides` line replaces the repository, and the router, the service and the domain don't change at all.
 - **`get_account_service`** lives in `dependencies.py` (piece 1) and is the shift rota: the "who works with whom" wiring.
 
 ---
@@ -791,8 +791,8 @@ The dependency protected the HTTP route (400), but the nightly job saved `-750.0
 ### Connecting back
 
 - **The branch manager** is the service: in piece 1, the nightly import went past the manager when it used `AccountService`, and the bad row was rejected.
-- **`Depends`** only delivers things to routes (section 4). The rule has to live in the service, so every caller — route, script, background job — hits it.
+- **`Depends`** only delivers things to routes ([section 4](#4-how-the-router-connects-to-every-layer)). The rule has to live in the service, so every caller — route, script, background job — hits it.
 
 ---
 
-*Continued in part 2, `06 fastapi layered architecture and repository pattern_2.md`: why a repository (section 6), why a domain (section 7), and whether you need them at all (section 8).*
+*Continued in part 2, `06 fastapi layered architecture and repository pattern_2.md`: why a repository ([section 6](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_2.md#6-why-a-repository-and-why-the-abstract-class-in-basepy)), why a domain ([section 7](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_2.md#7-why-a-domain)), and whether you need them at all ([section 8](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_2.md#8-do-you-need-a-repository-and-a-domain-at-all)).*

@@ -702,7 +702,7 @@ What each part does:
 - `engine` — SQLAlchemy's actual connection to the database. Everything else (sessions, queries) ultimately goes through it.
 - `create_async_engine` (not the older `create_engine`) — specifically creates an *async-capable* engine.
 - `+asyncpg` inside `DATABASE_URL` — names the async driver right inside the URL itself (`asyncpg` for Postgres, `aiosqlite` for SQLite). Paired with `create_async_engine`, this is what makes `await db.execute(...)` and `await db.get(...)` possible at all later.
-- Why it matters — using the synchronous `create_engine` here, with a synchronous driver, inside `async def` routes would be exactly the `/slow-async-blocking` bug from section 1: every database call would silently block the entire event loop.
+- Why it matters — using the synchronous `create_engine` here, with a synchronous driver, inside `async def` routes would be exactly the `/slow-async-blocking` bug from [section 1](#1-what-async-def-is-actually-for--and-the-one-way-it-goes-badly-wrong): every database call would silently block the entire event loop.
 
 **3. `async_sessionmaker(engine, ...)`** (in `app/dependencies.py`)
 
@@ -955,7 +955,7 @@ Nothing about *how routes work*, *how dependencies chain*, or *how validation ha
 
 ## 3. The TestClient gotcha this doc surfaced for real
 
-**Why this section is in a SQLAlchemy doc at all.** Every output shown in this doc was captured by sending requests with `TestClient`, and this is the first doc in the series where the app needs something set up *before* its first request: the `accounts` table, created by `lifespan` (explained at the end of section 2). In docs 01–03 the data lived in a Python dict, there was no `lifespan` at all, so it didn't matter how `TestClient` was used. The moment a real database arrived, it did. The very first attempt to verify this doc's code failed with a real error because of exactly that:
+**Why this section is in a SQLAlchemy doc at all.** Every output shown in this doc was captured by sending requests with `TestClient`, and this is the first doc in the series where the app needs something set up *before* its first request: the `accounts` table, created by `lifespan` (explained at the end of [section 2](#2-the-extended-demo-app)). In docs 01–03 the data lived in a Python dict, there was no `lifespan` at all, so it didn't matter how `TestClient` was used. The moment a real database arrived, it did. The very first attempt to verify this doc's code failed with a real error because of exactly that:
 
 ```
 sqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) relation "accounts" does not exist
@@ -983,7 +983,7 @@ This mistake has a sneaky side that makes it easy to miss. If the database file 
 
 ### Technical deep dive — both versions, run for real
 
-Same small SQLite app and the same `lifespan` with prints as at the end of section 2 (SQL echo switched off this time), starting each run with no database file.
+Same small SQLite app and the same `lifespan` with prints as at the end of [section 2](#2-the-extended-demo-app) (SQL echo switched off this time), starting each run with no database file.
 
 The wrong version:
 
@@ -1067,7 +1067,7 @@ It "works", and `id` is `2` because the row from the previous run is still in th
 
 ## Practice questions
 
-Attempt these yourself first — copy this doc's section 2 app into your own `D:\interview prep\fast_api` folder (`pip install sqlalchemy asyncpg`, and a running local PostgreSQL server per the note above — or `pip install aiosqlite` and the SQLite `DATABASE_URL` from the reference table if you'd rather skip installing Postgres), run it for real, and see what happens before checking anything.
+Attempt these yourself first — copy this doc's [section 2](#2-the-extended-demo-app) app into your own `D:\interview prep\fast_api` folder (`pip install sqlalchemy asyncpg`, and a running local PostgreSQL server per the note above — or `pip install aiosqlite` and the SQLite `DATABASE_URL` from the reference table if you'd rather skip installing Postgres), run it for real, and see what happens before checking anything.
 
 1. **Add a `DELETE` route.** Add `DELETE /accounts/{account_id}` that deletes an account from the real database (`await db.delete(account)` then `await db.commit()`), reusing `get_account_or_404` for the 404 case. Confirm with real output that the account is gone from a subsequent `GET` on the same id, and that it's genuinely gone from the database itself (query it directly — `psql` if you're on Postgres, Python's `sqlite3` module if you're on SQLite — the way this doc did).
 2. **Prove the blocking gotcha yourself, a second way.** Add a route that's `async def` but sleeps using plain `time.sleep(2)` instead of `await asyncio.sleep(2)`. Fire two concurrent requests at it (reuse this doc's timing-proof approach) and capture the real total wall-clock time. Then fix it to use `await asyncio.sleep(2)` and capture the real total time again, showing the before/after difference for real.
@@ -1079,7 +1079,7 @@ Attempt these yourself first — copy this doc's section 2 app into your own `D:
 
 Same two options as every doc before this one:
 
-**Option A — `TestClient`, no server needed.** Remember the gotcha from section 3 above — use the `with` form:
+**Option A — `TestClient`, no server needed.** Remember the gotcha from [section 3](#3-the-testclient-gotcha-this-doc-surfaced-for-real) above — use the `with` form:
 ```python
 if __name__ == "__main__":
     from fastapi.testclient import TestClient
@@ -1095,10 +1095,10 @@ if __name__ == "__main__":
 
 ## How the output in this doc was actually captured
 
-Every status code and response body in sections 1-3 came from one of two real runs, never guessed or reasoned out:
+Every status code and response body in sections [1](#1-what-async-def-is-actually-for--and-the-one-way-it-goes-badly-wrong)-[3](#3-the-testclient-gotcha-this-doc-surfaced-for-real) came from one of two real runs, never guessed or reasoned out:
 
-1. **The CRUD/database output** (section 2) was captured with `with TestClient(app, raise_server_exceptions=True) as client:` against the exact code shown, pointed at a real, running PostgreSQL 16 server (`DATABASE_URL = "postgresql+asyncpg://postgres:postgres@localhost/fastapi_demo"`) — every request was fired for real, and the final two `GET` calls were used specifically to prove the transfer's balance changes actually persisted. The database was then queried directly with `psql`, completely outside of FastAPI, to confirm the rows are genuinely sitting there, not just echoed back by the API.
-2. **The async-vs-blocking timing proof** (section 1) required an actual running server, not `TestClient` — `TestClient` calls are handled synchronously one at a time, which can't demonstrate concurrent request handling at all. So a real `uvicorn` process was started, and a separate script fired two real HTTP requests at each of the three `/slow-*` routes *simultaneously*, from two separate threads, timing the total wall-clock duration for each pair with `time.perf_counter()`.
+1. **The CRUD/database output** ([section 2](#2-the-extended-demo-app)) was captured with `with TestClient(app, raise_server_exceptions=True) as client:` against the exact code shown, pointed at a real, running PostgreSQL 16 server (`DATABASE_URL = "postgresql+asyncpg://postgres:postgres@localhost/fastapi_demo"`) — every request was fired for real, and the final two `GET` calls were used specifically to prove the transfer's balance changes actually persisted. The database was then queried directly with `psql`, completely outside of FastAPI, to confirm the rows are genuinely sitting there, not just echoed back by the API.
+2. **The async-vs-blocking timing proof** ([section 1](#1-what-async-def-is-actually-for--and-the-one-way-it-goes-badly-wrong)) required an actual running server, not `TestClient` — `TestClient` calls are handled synchronously one at a time, which can't demonstrate concurrent request handling at all. So a real `uvicorn` process was started, and a separate script fired two real HTTP requests at each of the three `/slow-*` routes *simultaneously*, from two separate threads, timing the total wall-clock duration for each pair with `time.perf_counter()`.
 3. **The SQLite portability proof** reran the identical `models.py`/`dependencies.py`/routers against a local SQLite file instead, by changing only the `DATABASE_URL` string (Postgres's `asyncpg` driver swapped for SQLite's `aiosqlite` driver) — same requests, same results, confirming the ORM code itself has no engine-specific logic in it anywhere.
 
 ---

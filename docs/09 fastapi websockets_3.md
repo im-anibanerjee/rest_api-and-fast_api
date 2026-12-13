@@ -1,6 +1,6 @@
 # 09 — WebSockets, part 3 of 4: the test, `WebSocketDisconnect`, and commit-then-broadcast (FastAPI)
 
-This is part 3 of doc 09, which has four parts. This part covers reading the test (section 8), `WebSocketDisconnect` vs `ExpiredSignatureError` (section 9), and commit-then-broadcast (section 10). The section numbers carry on from the earlier parts. **Part 1**, `09 fastapi websockets_1.md`: what doc 09 adds and the folder after it (section 1), polling vs being told (section 2), what travels on the wire — TCP, HTTP, the handshake and frames (section 3), and the route's loop (section 4). **Part 2**, `09 fastapi websockets_2.md`: watchers and the manager (section 5), why there is one shared manager (section 6), and who calls the WebSocket route (section 7). **Part 4**, `09 fastapi websockets_4.md`: the doc's original sections, now numbered 11–15, and the interview and practice questions for the whole of doc 09.
+This is part 3 of doc 09, which has four parts. This part covers reading the test ([section 8](#8-reading-the-test-app-testclient-websocket_connect-receive_json-and-clientpost)), `WebSocketDisconnect` vs `ExpiredSignatureError` ([section 9](#9-websocketdisconnect-compared-with-expiredsignatureerror)), and commit-then-broadcast ([section 10](#10-commit-first-then-broadcast-a-recap-of-doc-04s-commit)). The section numbers carry on from the earlier parts. **Part 1**, `09 fastapi websockets_1.md`: what doc 09 adds and the folder after it ([section 1](09%20fastapi%20websockets_1.md#1-what-doc-09-adds-and-where-it-lives-the-folder-after-doc-09)), polling vs being told ([section 2](09%20fastapi%20websockets_1.md#2-what-doc-09-is-about-asking-again-and-again-vs-being-told)), what travels on the wire — TCP, HTTP, the handshake and frames ([section 3](09%20fastapi%20websockets_1.md#3-on-the-wire-an-http-request-the-handshake-and-websocket-frames)), and the route's loop ([section 4](09%20fastapi%20websockets_1.md#4-the-routes-loop-the-function-is-the-connection)). **Part 2**, `09 fastapi websockets_2.md`: watchers and the manager ([section 5](09%20fastapi%20websockets_2.md#5-watchers-connections-and-the-manager)), why there is one shared manager ([section 6](09%20fastapi%20websockets_2.md#6-why-one-shared-manager-a-recap-of-doc-06s-lesson)), and who calls the WebSocket route ([section 7](09%20fastapi%20websockets_2.md#7-who-calls-the-websocket-route-and-why-its-a-route-at-all)). **Part 4**, `09 fastapi websockets_4.md`: the doc's original sections, now numbered 11–15, and the interview and practice questions for the whole of doc 09.
 
 Everything below was run for real, with FastAPI `0.165.0`, uvicorn `0.54.0` and the `websockets` library, against a real PostgreSQL database. Every printed line and every response shown is the genuine output.
 
@@ -10,7 +10,7 @@ Everything below was run for real, with FastAPI `0.165.0`, uvicorn `0.54.0` and 
 
 ### Simple version
 
-The test from section 13, line by line:
+The test from [section 13](09%20fastapi%20websockets_4.md#13-the-websocket-route-itself), line by line:
 
 ```python
 with TestClient(app) as client:
@@ -22,7 +22,7 @@ with TestClient(app) as client:
 
 - **`app`** — the FastAPI application object created in `app/main.py` (`app = FastAPI()`), with all its routers, middleware and handlers plugged in. It's the same `app` uvicorn runs with `uvicorn app.main:app`.
 - **`TestClient`** — a fake client from FastAPI (built on Starlette's) that talks to `app` **directly inside the same Python program**, with no real network and no uvicorn. It acts like a browser or `curl`, so tests can call routes without starting a server.
-- **`with TestClient(app) as client:`** — creates that client and names it `client`. Using `with` also runs the app's start-up and shut-down steps (`lifespan`, doc 04 section 3) at the start and end of the block.
+- **`with TestClient(app) as client:`** — creates that client and names it `client`. Using `with` also runs the app's start-up and shut-down steps (`lifespan`, [doc 04 section 3](04%20fastapi%20async%20endpoints%20and%20sqlalchemy.md#3-the-testclient-gotcha-this-doc-surfaced-for-real)) at the start and end of the block.
 - **`client.websocket_connect("/ws/accounts/3")`** — opens a WebSocket to that route, like `new WebSocket(...)` in a browser. The handshake happens in-process. `as ws` names the open connection `ws`.
 - **`client.post(...)`** — `client` can also send normal HTTP requests: `get`, `post`, `patch`, ... This is a transfer, the same request `curl` sent in doc 08. It comes from the same `client` object as `websocket_connect`; it's just a different kind of request.
 - **`r`** — the HTTP response to that `POST` (`r.status_code`, `r.json()`).
@@ -36,7 +36,7 @@ So the test is: start watching account 3 → make a transfer into account 3 → 
 
 ### Real-world use case
 
-Almost every FastAPI project's test suite is written with `TestClient` (doc 10), because it's fast and needs no running server. For things that depend on real network timing — background tasks (doc 08) and the two-separate-clients proof (section 15) — teams also run some tests against a real server.
+Almost every FastAPI project's test suite is written with `TestClient` (doc 10), because it's fast and needs no running server. For things that depend on real network timing — background tasks (doc 08) and the two-separate-clients proof ([section 15](09%20fastapi%20websockets_4.md#15-the-deeper-proof-two-real-independent-connections-over-a-real-socket)) — teams also run some tests against a real server.
 
 ### Technical deep dive — proven for real
 
@@ -82,7 +82,7 @@ What it shows:
 
 ### Connecting back
 
-- **The flight simulator** is `TestClient(app)`: the same controls as real clients, in-process. Section 15 is the real flight: uvicorn, real sockets, two separate clients.
+- **The flight simulator** is `TestClient(app)`: the same controls as real clients, in-process. [Section 15](09%20fastapi%20websockets_4.md#15-the-deeper-proof-two-real-independent-connections-over-a-real-socket) is the real flight: uvicorn, real sockets, two separate clients.
 
 ---
 
@@ -92,7 +92,7 @@ What it shows:
 
 **`WebSocketDisconnect`** is the exception `receive_text()` raises when the client has closed the connection. It isn't a bug — closing the page is completely normal. It's the framework's way of saying "this connection is over", so your code can clean up.
 
-**The comparison with doc 07.** In doc 07, `get_current_user` (section 9 of doc 07) had:
+**The comparison with doc 07.** In doc 07, `get_current_user` ([section 9 of doc 07](07%20fastapi%20oauth2%20and%20jwt%20authentication_2.md#9-protecting-a-route-get_current_user-and-what-happens-to-a-bad-token)) had:
 
 ```python
 try:
@@ -144,7 +144,7 @@ print("WebSocketDisconnect(code=1000).code:", closed.code, "(1000 = the client c
 What each part does:
 
 - `exc_type.__mro__` — the class's "family tree": which classes it's built on.
-- `WebSocketDisconnect(code=1000).code` — the close code it carries (1000 = normal close, section 3).
+- `WebSocketDisconnect(code=1000).code` — the close code it carries (1000 = normal close, [section 3](09%20fastapi%20websockets_1.md#3-on-the-wire-an-http-request-the-handshake-and-websocket-frames)).
 
 Real output:
 
@@ -267,7 +267,7 @@ What it shows:
 
 ### Simple version
 
-**The recap from doc 04** (section 2, piece 8, and the explanation of what a session is):
+**The recap from doc 04** ([section 2](04%20fastapi%20async%20endpoints%20and%20sqlalchemy.md#2-the-extended-demo-app), piece 8, and the explanation of what a session is):
 
 - A **session** is a workspace for one request's database work. You change things in it, then either **commit** (save everything, permanently) or **roll back** (throw everything away).
 - Changing a Python object, like `from_acc.balance -= 15`, only changes it **in Python's memory**. PostgreSQL still has the old number.
@@ -290,7 +290,7 @@ The same rule applies to everything that tells the outside world about a change 
 
 ### Technical deep dive — proven for real
 
-**1. A transfer, with a watcher connected, line by line.** `python ws_trace.py transfer` (the script from section 4): a watcher on account 3 is already connected; then `POST /transfers` 1 → 3, amount 15:
+**1. A transfer, with a watcher connected, line by line.** `python ws_trace.py transfer` (the script from [section 4](09%20fastapi%20websockets_1.md#4-the-routes-loop-the-function-is-the-connection)): a watcher on account 3 is already connected; then `POST /transfers` 1 → 3, amount 15:
 
 ```
   0. a watcher is already connected to /ws/accounts/3; CLIENT sends POST /transfers 1 -> 3, amount 15
@@ -367,7 +367,7 @@ The same rule applies to everything that tells the outside world about a change 
   => WATCHER receives {'account_id': 3, 'balance': 80.0}
 ```
 
-Reading it (line numbers from `transfers.py` and `ws_manager.py` in section 1):
+Reading it (line numbers from `transfers.py` and `ws_manager.py` in [section 1](09%20fastapi%20websockets_1.md#1-what-doc-09-adds-and-where-it-lives-the-folder-after-doc-09)):
 
 - **Steps 1–17** — doc 08's middleware, the API key check, the session, and the request body check.
 - **Steps 18–29** — the route reads both accounts (`SELECT`s), and lines 40–41 change the two balances **in Python only** — no SQL is sent for those lines.

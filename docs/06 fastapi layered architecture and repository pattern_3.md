@@ -1,6 +1,6 @@
 # 06 — Layered Architecture & the Repository Pattern, part 3 of 5: the whole application, end to end (FastAPI)
 
-This is part 3 of doc 06, which has five parts. **Part 1**, `06 fastapi layered architecture and repository pattern_1.md`: what doc 06 is doing, the four layers, the new folders, how the router connects, and why a service (sections 1–5). **Part 2**, `06 fastapi layered architecture and repository pattern_2.md`: why a repository, why a domain, and whether you need them at all (sections 6–8). **Part 3**, `06 fastapi layered architecture and repository pattern_3.md`: the whole application, file by file, run end to end (section 9). **Part 4**, `06 fastapi layered architecture and repository pattern_4.md`: three routes followed line by line — easy, intermediate and advanced (section 10). **Part 5**, `06 fastapi layered architecture and repository pattern_5.md`: why split into layers, the repository interface, the wiring, swapping the repository (sections 11–14), and the interview and practice questions.
+This is part 3 of doc 06, which has five parts. **Part 1**, `06 fastapi layered architecture and repository pattern_1.md`: what doc 06 is doing, the four layers, the new folders, how the router connects, and why a service (sections [1](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_1.md#1-what-doc-06-is-doing-and-how-its-different)–[5](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_1.md#5-why-a-service-and-not-just-depends)). **Part 2**, `06 fastapi layered architecture and repository pattern_2.md`: why a repository, why a domain, and whether you need them at all (sections [6](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_2.md#6-why-a-repository-and-why-the-abstract-class-in-basepy)–[8](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_2.md#8-do-you-need-a-repository-and-a-domain-at-all)). **Part 3**, `06 fastapi layered architecture and repository pattern_3.md`: the whole application, file by file, run end to end ([section 9](#9-the-whole-application-file-by-file-run-end-to-end)). **Part 4**, `06 fastapi layered architecture and repository pattern_4.md`: three routes followed line by line — easy, intermediate and advanced ([section 10](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_4.md#10-three-routes-followed-line-by-line-easy-intermediate-advanced)). **Part 5**, `06 fastapi layered architecture and repository pattern_5.md`: why split into layers, the repository interface, the wiring, swapping the repository (sections [11](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_5.md#11-why-split-into-layers-at-all)–[14](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_5.md#14-the-actual-proof-swapping-the-repository-with-appdependency_overrides)), and the interview and practice questions.
 
 Everything below was run for real, with FastAPI `0.165.0`, SQLAlchemy `2.1.9` and uvicorn `0.54.0`, against a real PostgreSQL database. Every printed line and every response shown is the genuine output.
 
@@ -10,11 +10,11 @@ Everything below was run for real, with FastAPI `0.165.0`, SQLAlchemy `2.1.9` an
 
 ### Simple version
 
-This section puts everything from sections 1–8 together into one small, complete app you can run: every file in full, started with uvicorn, called with `curl`, and one request traced through every layer. It adds one new route, withdraw, because withdrawing has real rules.
+This section puts everything from sections [1](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_1.md#1-what-doc-06-is-doing-and-how-its-different)–[8](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_2.md#8-do-you-need-a-repository-and-a-domain-at-all) together into one small, complete app you can run: every file in full, started with uvicorn, called with `curl`, and one request traced through every layer. It adds one new route, withdraw, because withdrawing has real rules.
 
 ### Real-life example
 
-It's the restaurant from section 2 on a real evening: one customer's order (a withdraw request) followed from the table, to the chef, to the storeroom and back, with every hand-off written down.
+It's the restaurant from [section 2](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_1.md#2-the-four-layers-in-plain-words) on a real evening: one customer's order (a withdraw request) followed from the table, to the chef, to the storeroom and back, with every hand-off written down.
 
 ### Real-world use case
 
@@ -130,7 +130,7 @@ async def withdraw(account_id: int, body: WithdrawIn, service: AccountService = 
 
 What each part does:
 
-- The five `import` lines — see the table in section 3, piece 3 (in part 1).
+- The five `import` lines — see the table in [section 3](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_1.md#3-where-the-new-folders-came-from-and-the-two-account-classes), piece 3 (in part 1).
 - `AccountIn`, `WithdrawIn` — the shape of the JSON coming *in* (Pydantic checks it).
 - `AccountOut` with `from_attributes=True` — the shape of the JSON going *out*; it reads `id`, `holder`, `balance` straight off the domain `Account`.
 - `service: AccountService = Depends(get_account_service)` — in every route: FastAPI builds the service and hands it in.
@@ -391,7 +391,7 @@ class Account:
 
 What each part does:
 
-- `from dataclasses import dataclass` — Python's built-in helper that writes `__init__`, `__repr__` and `__eq__` for you (section 11, in part 5).
+- `from dataclasses import dataclass` — Python's built-in helper that writes `__init__`, `__repr__` and `__eq__` for you ([section 11](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_5.md#11-why-split-into-layers-at-all), in part 5).
 - `id`, `holder`, `balance` — the facts. No imports from FastAPI, SQLAlchemy or Pydantic, so every layer can use it without depending on any of them.
 
 *`app/models.py`* — the database table (unchanged from doc 04):
@@ -578,10 +578,10 @@ What it shows:
 
 ### Connecting back
 
-- **Piece 1** is every drawer from section 3, opened, with every import shown.
-- **Piece 2** is the app doing what section 1 promised: the same kind of behaviour as before, with the code sorted by job.
-- **Piece 3** is section 4's two steps on a real request — the chain is built, then each layer calls the one below — with the domain `Account` handed back up as in section 2.
+- **Piece 1** is every drawer from [section 3](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_1.md#3-where-the-new-folders-came-from-and-the-two-account-classes), opened, with every import shown.
+- **Piece 2** is the app doing what [section 1](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_1.md#1-what-doc-06-is-doing-and-how-its-different) promised: the same kind of behaviour as before, with the code sorted by job.
+- **Piece 3** is [section 4](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_1.md#4-how-the-router-connects-to-every-layer)'s two steps on a real request — the chain is built, then each layer calls the one below — with the domain `Account` handed back up as in [section 2](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_1.md#2-the-four-layers-in-plain-words).
 
 ---
 
-*Continued in part 4, `06 fastapi layered architecture and repository pattern_4.md`: three routes followed line by line — easy, intermediate and advanced (section 10).*
+*Continued in part 4, `06 fastapi layered architecture and repository pattern_4.md`: three routes followed line by line — easy, intermediate and advanced ([section 10](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_4.md#10-three-routes-followed-line-by-line-easy-intermediate-advanced)).*

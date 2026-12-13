@@ -1,6 +1,6 @@
 # 09 — WebSockets, part 2 of 4: watchers, the shared manager, and who calls the route (FastAPI)
 
-This is part 2 of doc 09, which has four parts. This part covers watchers and the manager (section 5), why there is one shared manager (section 6), and who calls the WebSocket route (section 7). The section numbers carry on from the earlier parts. **Part 1**, `09 fastapi websockets_1.md`: what doc 09 adds and the folder after it (section 1), polling vs being told (section 2), what travels on the wire — TCP, HTTP, the handshake and frames (section 3), and the route's loop (section 4). **Part 3**, `09 fastapi websockets_3.md`: reading the test (section 8), `WebSocketDisconnect` vs `ExpiredSignatureError` (section 9), and commit-then-broadcast (section 10). **Part 4**, `09 fastapi websockets_4.md`: the doc's original sections, now numbered 11–15, and the interview and practice questions for the whole of doc 09.
+This is part 2 of doc 09, which has four parts. This part covers watchers and the manager ([section 5](#5-watchers-connections-and-the-manager)), why there is one shared manager ([section 6](#6-why-one-shared-manager-a-recap-of-doc-06s-lesson)), and who calls the WebSocket route ([section 7](#7-who-calls-the-websocket-route-and-why-its-a-route-at-all)). The section numbers carry on from the earlier parts. **Part 1**, `09 fastapi websockets_1.md`: what doc 09 adds and the folder after it ([section 1](09%20fastapi%20websockets_1.md#1-what-doc-09-adds-and-where-it-lives-the-folder-after-doc-09)), polling vs being told ([section 2](09%20fastapi%20websockets_1.md#2-what-doc-09-is-about-asking-again-and-again-vs-being-told)), what travels on the wire — TCP, HTTP, the handshake and frames ([section 3](09%20fastapi%20websockets_1.md#3-on-the-wire-an-http-request-the-handshake-and-websocket-frames)), and the route's loop ([section 4](09%20fastapi%20websockets_1.md#4-the-routes-loop-the-function-is-the-connection)). **Part 3**, `09 fastapi websockets_3.md`: reading the test ([section 8](09%20fastapi%20websockets_3.md#8-reading-the-test-app-testclient-websocket_connect-receive_json-and-clientpost)), `WebSocketDisconnect` vs `ExpiredSignatureError` ([section 9](09%20fastapi%20websockets_3.md#9-websocketdisconnect-compared-with-expiredsignatureerror)), and commit-then-broadcast ([section 10](09%20fastapi%20websockets_3.md#10-commit-first-then-broadcast-a-recap-of-doc-04s-commit)). **Part 4**, `09 fastapi websockets_4.md`: the doc's original sections, now numbered 11–15, and the interview and practice questions for the whole of doc 09.
 
 Everything below was run for real, with FastAPI `0.165.0`, uvicorn `0.54.0` and the `websockets` library, against a real PostgreSQL database. Every printed line and every response shown is the genuine output.
 
@@ -21,7 +21,7 @@ Everything below was run for real, with FastAPI `0.165.0`, uvicorn `0.54.0` and 
 - Right: `ws_manager.py` is built first, with the `ConnectionManager` class and one shared `manager` object made from it.
 - Right: the class's methods are its "tasks": `connect` (accept a new watcher and add it), `disconnect` (remove one), `broadcast_balance_update` (send to all watchers of one account).
 - Right: the WebSocket route uses `manager.connect(...)` when someone starts watching and `manager.disconnect(...)` when they leave.
-- One addition: the transfer route uses the **same** `manager` for the third task, `broadcast_balance_update(...)`. The manager is the only thing the two routes share (section 7 shows why that's all they need).
+- One addition: the transfer route uses the **same** `manager` for the third task, `broadcast_balance_update(...)`. The manager is the only thing the two routes share ([section 7](#7-who-calls-the-websocket-route-and-why-its-a-route-at-all) shows why that's all they need).
 
 ### Real-life example
 
@@ -124,7 +124,7 @@ What it shows:
 
 ### Simple version
 
-**The lesson from doc 06 (section 14), in plain words.** In doc 06, a test swapped the real database for an in-memory one (a Python dict) using this line:
+**The lesson from doc 06 ([section 14](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_5.md#14-the-actual-proof-swapping-the-repository-with-appdependency_overrides)), in plain words.** In doc 06, a test swapped the real database for an in-memory one (a Python dict) using this line:
 
 ```python
 app.dependency_overrides[get_account_repository] = lambda: InMemoryAccountRepository()
@@ -147,7 +147,7 @@ Two receptionists, each with their own visitor book. Guests sign in at reception
 
 ### Real-world use case
 
-This exact bug — "two copies of something that must be shared" — is very common: a cache created per request instead of once, a database connection pool created per request, a test that builds a new fake repository per request (doc 06). The rule: anything that must *remember* across requests is created once and shared. (And across several server processes, even one shared object isn't enough — the manager's honest limit, noted in section 12.)
+This exact bug — "two copies of something that must be shared" — is very common: a cache created per request instead of once, a database connection pool created per request, a test that builds a new fake repository per request (doc 06). The rule: anything that must *remember* across requests is created once and shared. (And across several server processes, even one shared object isn't enough — the manager's honest limit, noted in [section 12](09%20fastapi%20websockets_4.md#12-a-connection-manager-whos-watching-which-account).)
 
 ### Technical deep dive — proven for real
 
@@ -252,19 +252,19 @@ What it shows:
 
 ### Simple version
 
-**Why do watchers go through a route?** Because a WebSocket starts as an HTTP request (section 3) — so the server needs an *address* that a client can open, and code to run when someone does. That's exactly what a route is: an address plus a function. `@router.websocket("/ws/accounts/{account_id}")` says "when a client opens a WebSocket to this address, run `watch_account_balance`".
+**Why do watchers go through a route?** Because a WebSocket starts as an HTTP request ([section 3](09%20fastapi%20websockets_1.md#3-on-the-wire-an-http-request-the-handshake-and-websocket-frames)) — so the server needs an *address* that a client can open, and code to run when someone does. That's exactly what a route is: an address plus a function. `@router.websocket("/ws/accounts/{account_id}")` says "when a client opens a WebSocket to this address, run `watch_account_balance`".
 
 **Who calls it?** **The client, on purpose, once** — never another route, and never automatically:
 
 - In a web page, the JavaScript line `new WebSocket("ws://<server>/ws/accounts/3")` calls it when the page wants to start watching (piece 2 runs exactly that code).
-- In Python, `websockets.connect("ws://.../ws/accounts/3")` (section 2) or `client.websocket_connect(...)` in tests (section 8).
+- In Python, `websockets.connect("ws://.../ws/accounts/3")` ([section 2](09%20fastapi%20websockets_1.md#2-what-doc-09-is-about-asking-again-and-again-vs-being-told)) or `client.websocket_connect(...)` in tests ([section 8](09%20fastapi%20websockets_3.md#8-reading-the-test-app-testclient-websocket_connect-receive_json-and-clientpost)).
 
 **The transfer route never calls the WebSocket route.** They're two separate routes, called by two separate clients:
 
-1. A page opens `/ws/accounts/3` → the WebSocket route runs → `manager.connect(...)` saves that open connection in `_watchers` → the route waits in its loop (section 4).
+1. A page opens `/ws/accounts/3` → the WebSocket route runs → `manager.connect(...)` saves that open connection in `_watchers` → the route waits in its loop ([section 4](09%20fastapi%20websockets_1.md#4-the-routes-loop-the-function-is-the-connection)).
 2. Later, someone else calls `POST /transfers` → the transfer route commits → calls `manager.broadcast_balance_update(3, ...)` → the manager finds the page's connection in `_watchers` and sends the frame down it.
 
-The only thing connecting them is the shared manager (section 6), holding the open connections.
+The only thing connecting them is the shared manager ([section 6](#6-why-one-shared-manager-a-recap-of-doc-06s-lesson)), holding the open connections.
 
 ### Real-life example
 
@@ -352,10 +352,10 @@ ws.onclose = () => console.log("page: connection closed");
 
 What each part does:
 
-- `new WebSocket("ws://127.0.0.1:8017/ws/accounts/3")` — **this line is what calls the WebSocket route**: it sends the handshake from section 3.
+- `new WebSocket("ws://127.0.0.1:8017/ws/accounts/3")` — **this line is what calls the WebSocket route**: it sends the handshake from [section 3](09%20fastapi%20websockets_1.md#3-on-the-wire-an-http-request-the-handshake-and-websocket-frames).
 - `ws.onopen` — runs once the `101` arrives; here it also plays "someone else" and sends a transfer with `fetch`.
 - `ws.onmessage` — runs whenever the server pushes a frame; a real page would update the number on screen.
-- `ws.close()` — leaves; on the server, this ends the route's loop (section 4).
+- `ws.close()` — leaves; on the server, this ends the route's loop ([section 4](09%20fastapi%20websockets_1.md#4-the-routes-loop-the-function-is-the-connection)).
 
 Real output, from the page and from the server's log (app started with uvicorn on port 8017):
 
@@ -384,4 +384,4 @@ What it shows:
 
 ---
 
-*Continued in part 3, `09 fastapi websockets_3.md`: reading the test (section 8), `WebSocketDisconnect` vs `ExpiredSignatureError` (section 9), and commit-then-broadcast (section 10).*
+*Continued in part 3, `09 fastapi websockets_3.md`: reading the test ([section 8](09%20fastapi%20websockets_3.md#8-reading-the-test-app-testclient-websocket_connect-receive_json-and-clientpost)), `WebSocketDisconnect` vs `ExpiredSignatureError` ([section 9](09%20fastapi%20websockets_3.md#9-websocketdisconnect-compared-with-expiredsignatureerror)), and commit-then-broadcast ([section 10](09%20fastapi%20websockets_3.md#10-commit-first-then-broadcast-a-recap-of-doc-04s-commit)).*

@@ -1,6 +1,6 @@
 # 06 — Layered Architecture & the Repository Pattern, part 5 of 5: why split into layers, the repository interface, wiring, and swapping (FastAPI)
 
-This is part 5 of doc 06, which has five parts. **Part 1**, `06 fastapi layered architecture and repository pattern_1.md`: what doc 06 is doing, the four layers, the new folders, how the router connects, and why a service (sections 1–5). **Part 2**, `06 fastapi layered architecture and repository pattern_2.md`: why a repository, why a domain, and whether you need them at all (sections 6–8). **Part 3**, `06 fastapi layered architecture and repository pattern_3.md`: the whole application, file by file, run end to end (section 9). **Part 4**, `06 fastapi layered architecture and repository pattern_4.md`: three routes followed line by line — easy, intermediate and advanced (section 10). **Part 5**, `06 fastapi layered architecture and repository pattern_5.md`: why split into layers, the repository interface, the wiring, swapping the repository (sections 11–14), and the interview and practice questions.
+This is part 5 of doc 06, which has five parts. **Part 1**, `06 fastapi layered architecture and repository pattern_1.md`: what doc 06 is doing, the four layers, the new folders, how the router connects, and why a service (sections [1](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_1.md#1-what-doc-06-is-doing-and-how-its-different)–[5](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_1.md#5-why-a-service-and-not-just-depends)). **Part 2**, `06 fastapi layered architecture and repository pattern_2.md`: why a repository, why a domain, and whether you need them at all (sections [6](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_2.md#6-why-a-repository-and-why-the-abstract-class-in-basepy)–[8](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_2.md#8-do-you-need-a-repository-and-a-domain-at-all)). **Part 3**, `06 fastapi layered architecture and repository pattern_3.md`: the whole application, file by file, run end to end ([section 9](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_3.md#9-the-whole-application-file-by-file-run-end-to-end)). **Part 4**, `06 fastapi layered architecture and repository pattern_4.md`: three routes followed line by line — easy, intermediate and advanced ([section 10](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_4.md#10-three-routes-followed-line-by-line-easy-intermediate-advanced)). **Part 5**, `06 fastapi layered architecture and repository pattern_5.md`: why split into layers, the repository interface, the wiring, swapping the repository (sections [11](#11-why-split-into-layers-at-all)–[14](#14-the-actual-proof-swapping-the-repository-with-appdependency_overrides)), and the interview and practice questions.
 
 Everything below is the real doc 04/05 Accounts API, restructured into these layers, run for real against the same PostgreSQL database.
 
@@ -176,7 +176,7 @@ Real output:
 
 Version A: the withdraw was rejected, but the transfer went through and left account 1 at `50.0` — below the new minimum — because its copy of the rule was the old one. Version B: both were rejected, and the balances didn't change, because there was only one copy of the rule to update. That is why we split: so a rule change is one edit, not a search for every copy.
 
-**2. The original code of each layer.** The four-layer diagram is at the start of this doc, in section 1 (in part 1). Here is the code of each layer, one file at a time.
+**2. The original code of each layer.** The four-layer diagram is at the start of this doc, in [section 1](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_1.md#1-what-doc-06-is-doing-and-how-its-different) (in part 1). Here is the code of each layer, one file at a time.
 
 ```python
 # app/domain/account.py
@@ -314,11 +314,11 @@ A USB port is an interface. Your laptop doesn't need fifteen different kinds of 
 
 This is what makes a repository swappable in practice, not just in theory: a real PostgreSQL-backed one for production, and a plain-dict in-memory one for fast tests that don't need a real database spun up at all.
 
-**How do you actually swap them — by code, or some other way?** Always by code, and always in **one** place: the function `get_account_repository` in `app/dependencies.py` (section 13). It is the only line in the whole app that says which repository to build. Everything else — the routes, the services — just receives whatever it builds. There are three ways to change its answer:
+**How do you actually swap them — by code, or some other way?** Always by code, and always in **one** place: the function `get_account_repository` in `app/dependencies.py` ([section 13](#13-wiring-it-together-the-one-line-that-decides-the-backing-store)). It is the only line in the whole app that says which repository to build. Everything else — the routes, the services — just receives whatever it builds. There are three ways to change its answer:
 
 - **Edit that one line** — `return SqlAlchemyAccountRepository(db)` becomes `return InMemoryAccountRepository()` (or any other repository that keeps the contract). Nothing else changes.
-- **Let a setting decide** — the function reads a setting (an environment variable) when the app starts, and returns the PostgreSQL one or the in-memory one based on it. Same code; you choose when you start the server. Section 13, piece 2 runs this for real.
-- **Replace it only inside tests** — `app.dependency_overrides[get_account_repository] = ...` tells FastAPI "while this test runs, call this other function instead". The app's code isn't edited at all. Section 14 runs this for real.
+- **Let a setting decide** — the function reads a setting (an environment variable) when the app starts, and returns the PostgreSQL one or the in-memory one based on it. Same code; you choose when you start the server. [Section 13](#13-wiring-it-together-the-one-line-that-decides-the-backing-store), piece 2 runs this for real.
+- **Replace it only inside tests** — `app.dependency_overrides[get_account_repository] = ...` tells FastAPI "while this test runs, call this other function instead". The app's code isn't edited at all. [Section 14](#14-the-actual-proof-swapping-the-repository-with-appdependency_overrides) runs this for real.
 
 Production normally uses the first or second way (and in practice it's almost always PostgreSQL); tests use the third.
 
@@ -429,7 +429,7 @@ It's a chain of hand-offs: FastAPI resolves `get_db` first (open a session), han
 
 ### Real-world use case
 
-Having this as its own small function, instead of constructing `SqlAlchemyAccountRepository(db)` inline inside every route, is what makes section 14's swap possible at all — there has to be a single named dependency to override.
+Having this as its own small function, instead of constructing `SqlAlchemyAccountRepository(db)` inline inside every route, is what makes [section 14](#14-the-actual-proof-swapping-the-repository-with-appdependency_overrides)'s swap possible at all — there has to be a single named dependency to override.
 
 ### Technical deep dive — proven for real
 
@@ -537,9 +537,9 @@ PATCH 200 {'id': 1, 'holder': 'Layered Larry', 'balance': 750.0}
 
 Identical behavior to doc 04/05's direct-SQLAlchemy version — which is the point: this refactor changed *where* the logic lives, not what the API does.
 
-**Scope note:** `routers/transfers.py` was deliberately left talking to SQLAlchemy directly in this app, rather than also being pushed through a repository. Not every route earns this treatment — `transfers` is a single simple two-row update with no independent business rule of its own yet, and forcing every last endpoint through a repository "because the pattern exists" is how you end up with ceremony instead of value. Layer the parts of an app that actually benefit from it (here, `accounts`, because section 14 needs a swappable backing store); leave the rest alone until it actually grows a reason to change.
+**Scope note:** `routers/transfers.py` was deliberately left talking to SQLAlchemy directly in this app, rather than also being pushed through a repository. Not every route earns this treatment — `transfers` is a single simple two-row update with no independent business rule of its own yet, and forcing every last endpoint through a repository "because the pattern exists" is how you end up with ceremony instead of value. Layer the parts of an app that actually benefit from it (here, `accounts`, because [section 14](#14-the-actual-proof-swapping-the-repository-with-appdependency_overrides) needs a swappable backing store); leave the rest alone until it actually grows a reason to change.
 
-Section 10 (in part 4) shows what the layered version of a transfer route looks like, once it does grow a reason.
+[Section 10](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_4.md#10-three-routes-followed-line-by-line-easy-intermediate-advanced) (in part 4) shows what the layered version of a transfer route looks like, once it does grow a reason.
 
 **2. Swapping the repository with a setting, run for real.** Here `get_account_repository` reads a setting called `ACCOUNT_REPOSITORY` once, when the app starts. If it says `memory`, every request gets the same in-memory repository; otherwise (the default) every request gets the PostgreSQL one. Only `app/dependencies.py` changes:
 
@@ -566,7 +566,7 @@ def get_account_repository(db: AsyncSession = Depends(get_db)) -> AccountReposit
 What each part does:
 
 - `os.getenv("ACCOUNT_REPOSITORY", "postgres")` — reads the environment variable `ACCOUNT_REPOSITORY`; if it isn't set, uses `"postgres"`. This runs once, when Python first imports `dependencies.py` at start-up.
-- `memory_repo = InMemoryAccountRepository()` — one in-memory repository, made once and shared by every request (the same lesson as section 14's bug: a new one per request would forget everything between requests).
+- `memory_repo = InMemoryAccountRepository()` — one in-memory repository, made once and shared by every request (the same lesson as [section 14](#14-the-actual-proof-swapping-the-repository-with-appdependency_overrides)'s bug: a new one per request would forget everything between requests).
 - `if ACCOUNT_REPOSITORY == "memory": return memory_repo` — the swap itself.
 - `return SqlAlchemyAccountRepository(db)` — the normal case, exactly as before.
 
@@ -621,7 +621,7 @@ With `postgres`, the new account became id 2 next to Ravi, and it's in PostgreSQ
 
 ### Connecting back
 
-This is the dependency-injection mechanism from doc 03 section 7 (`app.dependency_overrides`), used here for the first time for its real purpose instead of just being described.
+This is the dependency-injection mechanism from [doc 03 section 7](03%20fastapi%20routers%20and%20dependency%20injection.md#7-overriding-dependencies-for-testing) (`app.dependency_overrides`), used here for the first time for its real purpose instead of just being described.
 
 ---
 
@@ -795,11 +795,11 @@ with TestClient(app) as client:
 200 {'id': 1, 'holder': 'Layered Larry', 'balance': 750.0}
 ```
 
-The Postgres-backed account from section 13 is exactly as it was left — the in-memory detour never touched it, because it's a completely separate repository instance behind the same interface.
+The Postgres-backed account from [section 13](#13-wiring-it-together-the-one-line-that-decides-the-backing-store) is exactly as it was left — the in-memory detour never touched it, because it's a completely separate repository instance behind the same interface.
 
 ### Connecting back
 
-This is the concrete version of the sentence from doc 03 section 7 about `verify_api_key`/`get_db` overrides being "handy for testing" — here it's not a side note, it's the entire reason this doc's architecture exists. This is also, practically, how the real NPR Intelligence Suite codebase's test suite avoids needing a real database for most of its tests: the same override mechanism, against the same kind of repository interface.
+This is the concrete version of the sentence from [doc 03 section 7](03%20fastapi%20routers%20and%20dependency%20injection.md#7-overriding-dependencies-for-testing) about `verify_api_key`/`get_db` overrides being "handy for testing" — here it's not a side note, it's the entire reason this doc's architecture exists. This is also, practically, how the real NPR Intelligence Suite codebase's test suite avoids needing a real database for most of its tests: the same override mechanism, against the same kind of repository interface.
 
 ---
 
@@ -821,7 +821,7 @@ This is the concrete version of the sentence from doc 03 section 7 about `verify
 1. **Add a `TransferService` behind a `TransferRepository` interface**, following the exact same four-layer shape as `AccountService`/`AccountRepository`, and rewire `routers/transfers.py` to use it instead of calling SQLAlchemy directly. Verify the transfer route still works identically against the real Postgres database.
 2. **Add a business rule that can only live in the service layer.** Make `AccountService.update_balance` reject a balance that would put the account below some minimum (say, an overdraft limit of your choosing) by raising a `ValueError`, and update the route to turn that into an HTTP 400. Prove it rejects the bad update and still allows a valid one, against the real database.
 3. **Write your own second repository.** Implement a `JsonFileAccountRepository` that persists accounts to a local JSON file instead of a dict or a database, implementing the exact same `AccountRepository` interface. Swap it in with `dependency_overrides` the same way this doc swapped in the in-memory one, and prove the same routes work against it.
-4. **Reproduce the "fresh instance" bug yourself, on purpose, in a new spot.** Add a second in-memory-backed dependency somewhere in the app (your choice), override it with a lambda that builds a fresh instance each time, and show — with real captured output — the same kind of data loss this doc's section 14 found. Then fix it the same way.
+4. **Reproduce the "fresh instance" bug yourself, on purpose, in a new spot.** Add a second in-memory-backed dependency somewhere in the app (your choice), override it with a lambda that builds a fresh instance each time, and show — with real captured output — the same kind of data loss this doc's [section 14](#14-the-actual-proof-swapping-the-repository-with-appdependency_overrides) found. Then fix it the same way.
 5. **Make `get_account_service` itself overridable instead of `get_account_repository`.** Override `get_account_service` directly with a lambda returning `AccountService(InMemoryAccountRepository())`, and explain in writing why this produces the exact same result as overriding `get_account_repository` — and under what circumstances overriding the *service* instead of the *repository* would actually be the more useful choice (hint: think about what you'd do if the service's business logic itself needed to be faked, not just its data).
 
 ### How to run the practice code and test
@@ -845,9 +845,9 @@ app.dependency_overrides.clear()  # always clear it when you're done
 
 ## How the output in this doc was actually captured
 
-Every CRUD call shown — both the Postgres-backed run in section 13 and both in-memory runs in section 14 (the buggy first attempt and the fixed second attempt) — was actually executed with `TestClient` against the real running app, with the real PostgreSQL database from docs 04/05 behind it. The bug in section 14 wasn't written to illustrate a point; it's exactly what happened the first time this doc's demo was run, caught by the mismatch between `CREATE`'s response and the immediately following `GET`'s 404, and then root-caused and fixed before being written up. The final `GET /accounts/1` call showing the Postgres account untouched after the in-memory detour was also run for real, confirming the two repositories never shared any state.
+Every CRUD call shown — both the Postgres-backed run in [section 13](#13-wiring-it-together-the-one-line-that-decides-the-backing-store) and both in-memory runs in [section 14](#14-the-actual-proof-swapping-the-repository-with-appdependency_overrides) (the buggy first attempt and the fixed second attempt) — was actually executed with `TestClient` against the real running app, with the real PostgreSQL database from docs 04/05 behind it. The bug in [section 14](#14-the-actual-proof-swapping-the-repository-with-appdependency_overrides) wasn't written to illustrate a point; it's exactly what happened the first time this doc's demo was run, caught by the mismatch between `CREATE`'s response and the immediately following `GET`'s 404, and then root-caused and fixed before being written up. The final `GET /accounts/1` call showing the Postgres account untouched after the in-memory detour was also run for real, confirming the two repositories never shared any state.
 
-The demos in sections 2–5 (`two_accounts.py`, `broken_repo.py`, `wiring_chain.py`, `trace_one_request.py`, `depends_vs_service.py`) were also run for real against the doc 06 code, and the list of who imports which `Account` came from a real `grep` of that code. So were the demos in sections 6–10 and 13–14 (the `curl` run against a real uvicorn server, `trace_withdraw.py`, `test_withdraw_rules.py`, `no_contract.py`, `with_contract.py`, `leaky_row.py`, `no_layers.py`, `trace_route.py`, `idmap_check.py`, `why_split.py`, `run_swap.sh` and `swap_demo.py`).
+The demos in sections [2](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_1.md#2-the-four-layers-in-plain-words)–[5](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_1.md#5-why-a-service-and-not-just-depends) (`two_accounts.py`, `broken_repo.py`, `wiring_chain.py`, `trace_one_request.py`, `depends_vs_service.py`) were also run for real against the doc 06 code, and the list of who imports which `Account` came from a real `grep` of that code. So were the demos in sections [6](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_2.md#6-why-a-repository-and-why-the-abstract-class-in-basepy)–[10](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_4.md#10-three-routes-followed-line-by-line-easy-intermediate-advanced) and 13–14 (the `curl` run against a real uvicorn server, `trace_withdraw.py`, `test_withdraw_rules.py`, `no_contract.py`, `with_contract.py`, `leaky_row.py`, `no_layers.py`, `trace_route.py`, `idmap_check.py`, `why_split.py`, `run_swap.sh` and `swap_demo.py`).
 
 ---
 

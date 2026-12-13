@@ -4,7 +4,7 @@ This is doc 9. Every route built so far is request/response: the client asks, th
 
 Everything below was run for real: first a basic proof with `TestClient`'s websocket support, then — because background tasks in doc 08 showed `TestClient` can hide real timing behavior — a second, independent proof using a genuinely running `uvicorn` server, two real separate WebSocket connections, and an ordinary HTTP client triggering the transfer that pushes to both of them.
 
-This is part 1 of doc 09, which has four parts. This part covers what doc 09 adds and the folder after it (section 1), polling vs being told (section 2), what travels on the wire — TCP, HTTP, the handshake and frames (section 3), and the route's loop (section 4). **Part 2**, `09 fastapi websockets_2.md`: watchers and the manager (section 5), why there is one shared manager (section 6), and who calls the WebSocket route (section 7). **Part 3**, `09 fastapi websockets_3.md`: reading the test (section 8), `WebSocketDisconnect` vs `ExpiredSignatureError` (section 9), and commit-then-broadcast (section 10). **Part 4**, `09 fastapi websockets_4.md`: the doc's original sections, now numbered 11–15, and the interview and practice questions for the whole of doc 09. Every diagram has a "How to read this diagram" note under it.
+This is part 1 of doc 09, which has four parts. This part covers what doc 09 adds and the folder after it ([section 1](#1-what-doc-09-adds-and-where-it-lives-the-folder-after-doc-09)), polling vs being told ([section 2](#2-what-doc-09-is-about-asking-again-and-again-vs-being-told)), what travels on the wire — TCP, HTTP, the handshake and frames ([section 3](#3-on-the-wire-an-http-request-the-handshake-and-websocket-frames)), and the route's loop ([section 4](#4-the-routes-loop-the-function-is-the-connection)). **Part 2**, `09 fastapi websockets_2.md`: watchers and the manager ([section 5](09%20fastapi%20websockets_2.md#5-watchers-connections-and-the-manager)), why there is one shared manager ([section 6](09%20fastapi%20websockets_2.md#6-why-one-shared-manager-a-recap-of-doc-06s-lesson)), and who calls the WebSocket route ([section 7](09%20fastapi%20websockets_2.md#7-who-calls-the-websocket-route-and-why-its-a-route-at-all)). **Part 3**, `09 fastapi websockets_3.md`: reading the test ([section 8](09%20fastapi%20websockets_3.md#8-reading-the-test-app-testclient-websocket_connect-receive_json-and-clientpost)), `WebSocketDisconnect` vs `ExpiredSignatureError` ([section 9](09%20fastapi%20websockets_3.md#9-websocketdisconnect-compared-with-expiredsignatureerror)), and commit-then-broadcast ([section 10](09%20fastapi%20websockets_3.md#10-commit-first-then-broadcast-a-recap-of-doc-04s-commit)). **Part 4**, `09 fastapi websockets_4.md`: the doc's original sections, now numbered 11–15, and the interview and practice questions for the whole of doc 09. Every diagram has a "How to read this diagram" note under it.
 
 **Common questions about this doc, and where each one is answered:**
 
@@ -16,7 +16,7 @@ This is part 1 of doc 09, which has four parts. This part covers what doc 09 add
 - What is "the loop" in the WebSocket route — is it the two-way messaging? → [section 4](#4-the-routes-loop-the-function-is-the-connection), [section 13 (part 4)](09%20fastapi%20websockets_4.md#13-the-websocket-route-itself)
 - Are WebSockets "watchers" of the running code? Can one account have several watchers? Are "connections" the same as watchers? → [section 5 (part 2)](09%20fastapi%20websockets_2.md#5-watchers-connections-and-the-manager)
 - Is this right: the manager is built first in `ws_manager.py`, and its tasks are adding and removing watchers? → [section 5 (part 2)](09%20fastapi%20websockets_2.md#5-watchers-connections-and-the-manager), [section 12 (part 4)](09%20fastapi%20websockets_4.md#12-a-connection-manager-whos-watching-which-account)
-- What was doc 06 section 14's "one shared instance" lesson, and why does it mean one shared `manager`? → [section 6 (part 2)](09%20fastapi%20websockets_2.md#6-why-one-shared-manager-a-recap-of-doc-06s-lesson), [section 12 (part 4)](09%20fastapi%20websockets_4.md#12-a-connection-manager-whos-watching-which-account)
+- What was [doc 06 section 14](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_5.md#14-the-actual-proof-swapping-the-repository-with-appdependency_overrides)'s "one shared instance" lesson, and why does it mean one shared `manager`? → [section 6 (part 2)](09%20fastapi%20websockets_2.md#6-why-one-shared-manager-a-recap-of-doc-06s-lesson), [section 12 (part 4)](09%20fastapi%20websockets_4.md#12-a-connection-manager-whos-watching-which-account)
 - Why do watchers connect through a route? Who calls that route, and what is it for? → [section 7 (part 2)](09%20fastapi%20websockets_2.md#7-who-calls-the-websocket-route-and-why-its-a-route-at-all)
 - In the test, what are `app`, `TestClient`, `TestClient(app) as client`, `websocket_connect` and `receive_json`, and where does `client.post` come from? → [section 8 (part 3)](09%20fastapi%20websockets_3.md#8-reading-the-test-app-testclient-websocket_connect-receive_json-and-clientpost), [section 13 (part 4)](09%20fastapi%20websockets_4.md#13-the-websocket-route-itself)
 - How is `WebSocketDisconnect` like doc 07's `jwt.ExpiredSignatureError`? → [section 9 (part 3)](09%20fastapi%20websockets_3.md#9-websocketdisconnect-compared-with-expiredsignatureerror), [section 13 (part 4)](09%20fastapi%20websockets_4.md#13-the-websocket-route-itself)
@@ -30,9 +30,9 @@ This is part 1 of doc 09, which has four parts. This part covers what doc 09 add
 
 Doc 09 adds **two new files** to the app from doc 08 and changes **two**:
 
-- **New: `app/ws_manager.py`** — the `ConnectionManager` class and the one shared `manager` object: it remembers which open WebSocket connections are watching which account (sections 5 and 6).
-- **New: `app/routers/ws.py`** — the WebSocket route, `/ws/accounts/{account_id}`, that a page opens to start watching (sections 4 and 7).
-- **Changed: `app/routers/transfers.py`** — after a transfer is committed, it tells the manager to push the new balances (section 10).
+- **New: `app/ws_manager.py`** — the `ConnectionManager` class and the one shared `manager` object: it remembers which open WebSocket connections are watching which account (sections [5](09%20fastapi%20websockets_2.md#5-watchers-connections-and-the-manager) and [6](09%20fastapi%20websockets_2.md#6-why-one-shared-manager-a-recap-of-doc-06s-lesson)).
+- **New: `app/routers/ws.py`** — the WebSocket route, `/ws/accounts/{account_id}`, that a page opens to start watching (sections [4](#4-the-routes-loop-the-function-is-the-connection) and [7](09%20fastapi%20websockets_2.md#7-who-calls-the-websocket-route-and-why-its-a-route-at-all)).
+- **Changed: `app/routers/transfers.py`** — after a transfer is committed, it tells the manager to push the new balances ([section 10](09%20fastapi%20websockets_3.md#10-commit-first-then-broadcast-a-recap-of-doc-04s-commit)).
 - **Changed: `app/main.py`** — plugs in the new `ws` router.
 
 ### Real-life example
@@ -80,7 +80,7 @@ fast_api/
             ws.py                    <- NEW: the WebSocket route
 ```
 
-**2. Every new or changed file, in full, with line numbers.** The traces in sections 4 and 10 point at these line numbers.
+**2. Every new or changed file, in full, with line numbers.** The traces in sections [4](#4-the-routes-loop-the-function-is-the-connection) and [10](09%20fastapi%20websockets_3.md#10-commit-first-then-broadcast-a-recap-of-doc-04s-commit) point at these line numbers.
 
 *`app/ws_manager.py`* (new):
 
@@ -115,10 +115,10 @@ What each part does:
 
 - Line 1 — `WebSocket` is FastAPI's class for one open WebSocket connection; it's only used here as a type.
 - Line 6 `self._watchers` — the manager's memory: account id → list of open connections watching it.
-- Lines 8–10 `connect` — finishes the handshake (`accept`, section 3) and adds the connection to that account's list.
+- Lines 8–10 `connect` — finishes the handshake (`accept`, [section 3](#3-on-the-wire-an-http-request-the-handshake-and-websocket-frames)) and adds the connection to that account's list.
 - Lines 12–17 `disconnect` — removes one connection, and the account's entry once its list is empty.
 - Lines 19–21 `broadcast_balance_update` — sends `{"account_id": ..., "balance": ...}` to every connection watching that account.
-- Line 24 `manager = ConnectionManager()` — the one object everyone imports (section 6).
+- Line 24 `manager = ConnectionManager()` — the one object everyone imports ([section 6](09%20fastapi%20websockets_2.md#6-why-one-shared-manager-a-recap-of-doc-06s-lesson)).
 
 *`app/routers/ws.py`* (new):
 
@@ -144,8 +144,8 @@ What each part does:
 
 - Line 1 — `APIRouter` as usual; `WebSocket` and `WebSocketDisconnect` for WebSocket routes.
 - Line 3 — imports the shared `manager`.
-- Line 8 `@router.websocket(...)` — a WebSocket route instead of `@router.get`/`@router.post` (section 7).
-- Lines 10–15 — connect, loop until the client leaves, then disconnect (section 4).
+- Line 8 `@router.websocket(...)` — a WebSocket route instead of `@router.get`/`@router.post` ([section 7](09%20fastapi%20websockets_2.md#7-who-calls-the-websocket-route-and-why-its-a-route-at-all)).
+- Lines 10–15 — connect, loop until the client leaves, then disconnect ([section 4](#4-the-routes-loop-the-function-is-the-connection)).
 
 *`app/routers/transfers.py`* (changed: lines 9 and 47–50 are new):
 
@@ -208,7 +208,7 @@ What each part does:
 
 - Line 9 — imports the same shared `manager`.
 - Line 42 — `await db.commit()`: the transfer is saved.
-- Lines 49–50 — only then, push the new balance of each account to whoever is watching it (section 10).
+- Lines 49–50 — only then, push the new balance of each account to whoever is watching it ([section 10](09%20fastapi%20websockets_3.md#10-commit-first-then-broadcast-a-recap-of-doc-04s-commit)).
 
 *`app/main.py`* (changed: lines 6 and 13):
 
@@ -274,7 +274,7 @@ The doc's opening paragraphs, line by line:
 - **"Every route built so far is request/response: the client asks, the server answers, the connection is done."** — the question-and-answer pattern above.
 - **"the client opens one long-lived connection, and the server can push messages down it at any time"** — the WebSocket: one connection that stays open; "push" means the server sends without being asked.
 - **"a client can connect and 'watch' one account's balance live … every connected watcher gets pushed the new number"** — the one feature doc 09 builds: anyone watching account 3 gets told its new balance the instant a transfer changes it.
-- **"first a basic proof with `TestClient` … then … a genuinely running `uvicorn` server, two real separate WebSocket connections, and an ordinary HTTP client triggering the transfer"** — how it was tested: once with the in-process test client (section 8 explains it), and once with a real server, two real watchers, and a separate program making the transfer, because doc 08 found that `TestClient` can hide how things behave on a real network.
+- **"first a basic proof with `TestClient` … then … a genuinely running `uvicorn` server, two real separate WebSocket connections, and an ordinary HTTP client triggering the transfer"** — how it was tested: once with the in-process test client ([section 8](09%20fastapi%20websockets_3.md#8-reading-the-test-app-testclient-websocket_connect-receive_json-and-clientpost) explains it), and once with a real server, two real watchers, and a separate program making the transfer, because doc 08 found that `TestClient` can hide how things behave on a real network.
 
 **When to use a WebSocket, and when not** (the doc's "real-world use case" line):
 
@@ -401,7 +401,7 @@ What it shows:
 ### Connecting back
 
 - **Phoning the pizza shop** is the five `[polling]` lines — three "no change", and the news arrived late. **Being texted** is the single `[websocket] server pushed ...` line, at the same moment as the transfer.
-- Section 3 shows what's actually travelling on the wire in both cases.
+- [Section 3](#3-on-the-wire-an-http-request-the-handshake-and-websocket-frames) shows what's actually travelling on the wire in both cases.
 
 ---
 
@@ -544,7 +544,7 @@ What each part does:
 - Part C — a separate HTTP client makes a transfer into account 3; then we read raw bytes from the *same* socket as Part B: 2 header bytes, then the message.
 - Part D — builds a client frame by hand (`0x81` = complete text message; client frames must be "masked" with 4 random bytes), sends it, then sends a close frame (opcode 8) and reads the server's close frame.
 
-Real output (with the server from section 2 running):
+Real output (with the server from [section 2](#2-what-doc-09-is-about-asking-again-and-again-vs-being-told) running):
 
 ```
 =============== A. a normal HTTP request and response ===============
@@ -623,7 +623,7 @@ What it shows:
 ### Connecting back
 
 - **The phone line** is the TCP connection whose port stayed the same from Part B to Part C. **"One question, one answer, hang up"** is Part A. **"Put me through and keep the line open"** is Part B's `101`. **Speaking whenever there's something to say** is Part C (the server spoke first) and Part D (the client spoke).
-- `await websocket.accept()` in `ws_manager.py` (section 1) is the line that sends Part B's `101` reply.
+- `await websocket.accept()` in `ws_manager.py` ([section 1](#1-what-doc-09-adds-and-where-it-lives-the-folder-after-doc-09)) is the line that sends Part B's `101` reply.
 
 ---
 
@@ -645,7 +645,7 @@ while True:
 - When a message arrives, the loop goes round and waits again. This demo doesn't use the messages.
 - When the client **closes** the connection, `receive_text()` doesn't return a message — it raises `WebSocketDisconnect`. That jumps out of the loop into `except WebSocketDisconnect:`, which removes the connection from the manager. Then the function ends, and that's the end of the connection's life on the server.
 
-So yes — the loop is where the two-way messaging is *received*. The pushes in the other direction (server → client) don't go through this loop at all: they're sent by `manager.broadcast_balance_update(...)` from the transfer route (section 10).
+So yes — the loop is where the two-way messaging is *received*. The pushes in the other direction (server → client) don't go through this loop at all: they're sent by `manager.broadcast_balance_update(...)` from the transfer route ([section 10](09%20fastapi%20websockets_3.md#10-commit-first-then-broadcast-a-recap-of-doc-04s-commit)).
 
 "No `response_model`, no single return value, no request finishing when the function returns" means: there's nothing to turn into JSON at the end, because the useful messages are sent *during* the connection, not returned at the end.
 
@@ -659,7 +659,7 @@ In a chat app, this loop is where incoming messages are handled: each `receive_t
 
 ### Technical deep dive — proven for real
 
-**1. One connection's whole life, line by line.** The tracing script from doc 06 section 10, adapted for a WebSocket (`ws_trace.py`). A client opens `/ws/accounts/3`, sends two text messages, then closes:
+**1. One connection's whole life, line by line.** The tracing script from [doc 06 section 10](06%20fastapi%20layered%20architecture%20and%20repository%20pattern_4.md#10-three-routes-followed-line-by-line-easy-intermediate-advanced), adapted for a WebSocket (`ws_trace.py`). A client opens `/ws/accounts/3`, sends two text messages, then closes:
 
 ```python
 # ws_trace.py
@@ -720,10 +720,10 @@ with TestClient(app) as client:
 What each part does:
 
 - `start()` / `stop()` — switch the line-by-line tracing on and off (the same callbacks as `trace_route.py`, imported as `t`).
-- `client.websocket_connect("/ws/accounts/3")` — opens the WebSocket, in-process (section 8).
+- `client.websocket_connect("/ws/accounts/3")` — opens the WebSocket, in-process ([section 8](09%20fastapi%20websockets_3.md#8-reading-the-test-app-testclient-websocket_connect-receive_json-and-clientpost)).
 - `ws.send_text("hello")`, `ws.send_text("still here")` — the client sends two messages.
 - Leaving the `with` block — closes the connection.
-- The `transfer` mode — used in section 10.
+- The `transfer` mode — used in [section 10](09%20fastapi%20websockets_3.md#10-commit-first-then-broadcast-a-recap-of-doc-04s-commit).
 
 Real output (`python ws_trace.py lifecycle`):
 
@@ -758,13 +758,13 @@ Real output (`python ws_trace.py lifecycle`):
  24. RETURN watch_account_balance -> None
 ```
 
-Reading it (line numbers from section 1):
+Reading it (line numbers from [section 1](#1-what-doc-09-adds-and-where-it-lives-the-folder-after-doc-09)):
 
-- **Steps 1–6** — the client opened the connection, so FastAPI started `watch_account_balance(account_id=3)`. Line 10 calls `manager.connect`: `accept()` (the `101` from section 3) and add to `_watchers`.
+- **Steps 1–6** — the client opened the connection, so FastAPI started `watch_account_balance(account_id=3)`. Line 10 calls `manager.connect`: `accept()` (the `101` from [section 3](#3-on-the-wire-an-http-request-the-handshake-and-websocket-frames)) and add to `_watchers`.
 - **Steps 7–9** — enter the loop and wait at line 13 `receive_text()`. The function is now paused, not finished.
 - **Steps 10–11** — the client sent `'hello'`: `receive_text()` returned it, and the loop went round (line 12) and waited again.
 - **Steps 12–13** — the same for `'still here'`.
-- **Step 14** — the client closed: `receive_text()` raised `WebSocketDisconnect: (1000, None)` — 1000 is the "normal close" code from section 3.
+- **Step 14** — the client closed: `receive_text()` raised `WebSocketDisconnect: (1000, None)` — 1000 is the "normal close" code from [section 3](#3-on-the-wire-an-http-request-the-handshake-and-websocket-frames).
 - **Steps 15–23** — `except WebSocketDisconnect:` (line 14) calls `manager.disconnect`: remove this connection (line 15 of `ws_manager.py`), and since account 3 has no watchers left, delete its entry (line 17).
 - **Step 24** — only now does `watch_account_balance` return. Its whole run, steps 1–24, was the connection's lifetime.
 
@@ -782,13 +782,13 @@ Reading it (line numbers from section 1):
     - yellow boxes = a message from the client arrived (`'hello'` at steps 10–11, `'still here'` at steps 12–13);
     - red box at the end = the client closed, `WebSocketDisconnect` was raised, `disconnect` ran, and the function returned (steps 14–24).
 - **The blue double-headed arrow** under the bottom row spans the whole chain: the function is still running for all of it. That stretch *is* the connection's lifetime.
-- **The purple note** is a warning: the pushes the client receives don't appear in this row at all. They are sent by a different function (the transfer route), through the manager — section 10 traces that.
+- **The purple note** is a warning: the pushes the client receives don't appear in this row at all. They are sent by a different function (the transfer route), through the manager — [section 10](09%20fastapi%20websockets_3.md#10-commit-first-then-broadcast-a-recap-of-doc-04s-commit) traces that.
 
 ### Connecting back
 
 - **The guard signing in** is steps 1–6; **sitting at the desk** is steps 7–13; **the building closing and signing out** is steps 14–24.
-- The pushes the watcher receives don't come through this loop; section 10 traces where they do come from.
+- The pushes the watcher receives don't come through this loop; [section 10](09%20fastapi%20websockets_3.md#10-commit-first-then-broadcast-a-recap-of-doc-04s-commit) traces where they do come from.
 
 ---
 
-*Continued in part 2, `09 fastapi websockets_2.md`: watchers and the manager (section 5), why there is one shared manager (section 6), and who calls the WebSocket route (section 7).*
+*Continued in part 2, `09 fastapi websockets_2.md`: watchers and the manager ([section 5](09%20fastapi%20websockets_2.md#5-watchers-connections-and-the-manager)), why there is one shared manager ([section 6](09%20fastapi%20websockets_2.md#6-why-one-shared-manager-a-recap-of-doc-06s-lesson)), and who calls the WebSocket route ([section 7](09%20fastapi%20websockets_2.md#7-who-calls-the-websocket-route-and-why-its-a-route-at-all)).*
