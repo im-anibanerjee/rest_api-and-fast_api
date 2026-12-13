@@ -1,4 +1,4 @@
-# Shared Wallet, doc 3 of 5: every folder and file, line by line (part 1 of 7)
+# Shared Wallet, doc 3 of 5: every folder and file, line by line (part 1 of 8)
 
 This is part 1 of doc 3. Doc 2 showed the whole project from above, with its folder tree; this doc goes **into** every folder and file, in the order the tree lists them, and explains every line. This part covers **the backend's core: the app package and `core/`**.
 
@@ -6,11 +6,12 @@ This is part 1 of doc 3. Doc 2 showed the whole project from above, with its fol
 
 - **part 1 (`03 code walkthrough_1.md`): the backend's core: the app package and `core/`, sections 1–11** (this part)
 - [part 2 (`03 code walkthrough_2.md`): the pure rules and the tables: `domain/` and `models/`, sections 12–27](03%20code%20walkthrough_2.md)
-- part 3 (`03 code walkthrough_3.md`): the shapes of the data on the wire: `schemas/`, sections 28–35 (not written yet)
-- part 4 (`03 code walkthrough_4.md`): the SQL queries: `repositories/`, sections 36–44 (not written yet)
-- part 5 (`03 code walkthrough_5.md`): the business rules, first half: `services/`, sections 45–50 (not written yet)
-- part 6 (`03 code walkthrough_6.md`): the business rules, second half: `services/`, sections 51–57 (not written yet)
-- part 7 (`03 code walkthrough_7.md`): the routes: `api/`, sections 58–69 (not written yet)
+- [part 3 (`03 code walkthrough_3.md`): the shapes of the data on the wire: `schemas/`, sections 28–35](03%20code%20walkthrough_3.md)
+- [part 4 (`03 code walkthrough_4.md`): the SQL queries: `repositories/`, sections 36–44](03%20code%20walkthrough_4.md)
+- [part 5 (`03 code walkthrough_5.md`): the business rules, first half: `services/`, sections 45–50](03%20code%20walkthrough_5.md)
+- [part 6 (`03 code walkthrough_6.md`): the business rules, second half (1 of 2): expenses, balances, budgets in `services/`, sections 51–53](03%20code%20walkthrough_6.md)
+- [part 7 (`03 code walkthrough_7.md`): the business rules, second half (2 of 2): recurring, imports, history, reports in `services/`, sections 54–57](03%20code%20walkthrough_7.md)
+- part 8 (`03 code walkthrough_8.md`): the routes: `api/`, sections 58–69 (not written yet)
 
 **How each file is explained:** a folder starts with a short list of what each of its files does. Then each file has its own numbered section with the same five parts as every doc in this series: *Simple version*, *Real-life example*, *Real-world use case*, *Technical deep dive* (the whole file with line numbers, then what each line does) and *Connecting back*. Under the code, **Who uses this file** lists the files that import it, found by reading the real `import` lines; doc 4 (button by button) and doc 5 (call chains by topic) link back to these sections for the line-level detail.
 
@@ -139,11 +140,11 @@ Every deployed application separates **configuration** from **code**: the same c
 - Line 21 — `notification_keep_days`: notifications older than 90 days are cleaned up by the scheduler.
 - Line 24 — creates the one `settings` object. It is created **once, when this file is first imported**, which is why tests set their environment variables before importing anything from `app`.
 
-**Who uses this file:** `backend/app/api/imports.py`, [`backend/app/core/security.py`](03%20code%20walkthrough_1.md#7-backendappcoresecuritypy-passwords-and-tokens), [`backend/app/database.py`](03%20code%20walkthrough_1.md#3-backendappdatabasepy-the-database-connection), [`backend/app/main.py`](03%20code%20walkthrough_1.md#4-backendappmainpy-building-the-app), `backend/app/services/history.py`, `backend/app/services/imports.py`.
+**Who uses this file:** `backend/app/api/imports.py`, [`backend/app/core/security.py`](03%20code%20walkthrough_1.md#7-backendappcoresecuritypy-passwords-and-tokens), [`backend/app/database.py`](03%20code%20walkthrough_1.md#3-backendappdatabasepy-the-database-connection), [`backend/app/main.py`](03%20code%20walkthrough_1.md#4-backendappmainpy-building-the-app), [`backend/app/services/history.py`](03%20code%20walkthrough_7.md#56-backendappserviceshistorypy-the-activity-history-and-the-bell), [`backend/app/services/imports.py`](03%20code%20walkthrough_7.md#55-backendappservicesimportspy-statement-imports-saved-at-once-and-processed-in-the-background).
 
 ### Connecting back
 
-[Doc 10](../docs/10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_1.md#1-what-doc-10-adds-and-where-it-lives-the-folder-after-doc-10) introduced `pydantic-settings`; this is the project-sized version. `backend/.env.example` (part 8) shows the same settings in `.env` form, and the tests set `DATABASE_URL`, `TESTING` and `RUN_SCHEDULER` through the environment (part 9).
+[Doc 10](../docs/10%20fastapi%20testing%20with%20pytest%20and%20pydantic-settings_1.md#1-what-doc-10-adds-and-where-it-lives-the-folder-after-doc-10) introduced `pydantic-settings`; this is the project-sized version. `backend/.env.example` (part 9) shows the same settings in `.env` form, and the tests set `DATABASE_URL`, `TESTING` and `RUN_SCHEDULER` through the environment (part 10).
 
 ---
 
@@ -197,7 +198,7 @@ A web server must not open a brand-new database connection for every request (sl
 - Lines 14–15 — `get_db`, an **async generator** that FastAPI uses as a dependency (doc 03 section 5, "yield dependencies"). Its docstring says the contract: one session per request.
 - Lines 16–17 — opens a session in an `async with` block and `yield`s it to the route; everything before `yield` is set-up, everything after is clean-up. When the response has been sent, execution resumes after the `yield`, the `with` block ends and the session is closed (that closing shows up as the `ROLLBACK` line at the end of the trace in doc 2).
 
-**Who uses this file:** `backend/app/api/ws.py`, [`backend/app/core/deps.py`](03%20code%20walkthrough_1.md#8-backendappcoredepspy-the-dependencies-that-identify-the-caller), [`backend/app/core/scheduler.py`](03%20code%20walkthrough_1.md#11-backendappcoreschedulerpy-the-hourly-background-job), [`backend/app/main.py`](03%20code%20walkthrough_1.md#4-backendappmainpy-building-the-app), `backend/app/services/imports.py`.
+**Who uses this file:** `backend/app/api/ws.py`, [`backend/app/core/deps.py`](03%20code%20walkthrough_1.md#8-backendappcoredepspy-the-dependencies-that-identify-the-caller), [`backend/app/core/scheduler.py`](03%20code%20walkthrough_1.md#11-backendappcoreschedulerpy-the-hourly-background-job), [`backend/app/main.py`](03%20code%20walkthrough_1.md#4-backendappmainpy-building-the-app), [`backend/app/services/imports.py`](03%20code%20walkthrough_7.md#55-backendappservicesimportspy-statement-imports-saved-at-once-and-processed-in-the-background).
 
 ### Connecting back
 
@@ -468,7 +469,7 @@ Raising a typed exception and handling it in one place is the usual way to give 
 - Lines 51–54 — `app_error_handler`, the one handler for the whole family. Line 53 adds a `WWW-Authenticate: Bearer` header **only** for a 401 (that header is part of how HTTP says "log in with a bearer token"); line 54 answers `{"error": code, "detail": message}` with the error's own status code.
 - Lines 57–59 — `register_error_handlers(app)` attaches the handler to the app. Because the handler is registered for `AppError`, it also catches every child class. Called once from `main.py`.
 
-**Who uses this file:** `backend/app/api/ws.py`, [`backend/app/core/deps.py`](03%20code%20walkthrough_1.md#8-backendappcoredepspy-the-dependencies-that-identify-the-caller), [`backend/app/core/security.py`](03%20code%20walkthrough_1.md#7-backendappcoresecuritypy-passwords-and-tokens), [`backend/app/main.py`](03%20code%20walkthrough_1.md#4-backendappmainpy-building-the-app), `backend/app/services/auth.py`, `backend/app/services/balances.py`, `backend/app/services/base.py`, `backend/app/services/budgets.py`, `backend/app/services/categories.py`, `backend/app/services/expenses.py`, `backend/app/services/history.py`, `backend/app/services/imports.py`, `backend/app/services/members.py`, `backend/app/services/recurring.py`, `backend/app/services/reports.py`.
+**Who uses this file:** `backend/app/api/ws.py`, [`backend/app/core/deps.py`](03%20code%20walkthrough_1.md#8-backendappcoredepspy-the-dependencies-that-identify-the-caller), [`backend/app/core/security.py`](03%20code%20walkthrough_1.md#7-backendappcoresecuritypy-passwords-and-tokens), [`backend/app/main.py`](03%20code%20walkthrough_1.md#4-backendappmainpy-building-the-app), [`backend/app/services/auth.py`](03%20code%20walkthrough_5.md#47-backendappservicesauthpy-sign-up-login-profile-and-password), [`backend/app/services/balances.py`](03%20code%20walkthrough_6.md#52-backendappservicesbalancespy-balances-suggestions-and-settle-up-payments), [`backend/app/services/base.py`](03%20code%20walkthrough_5.md#46-backendappservicesbasepy-the-shared-base-class-and-helpers), [`backend/app/services/budgets.py`](03%20code%20walkthrough_6.md#53-backendappservicesbudgetspy-budgets-and-the-80-and-100-alerts), [`backend/app/services/categories.py`](03%20code%20walkthrough_5.md#50-backendappservicescategoriespy-adding-renaming-and-hiding-categories), [`backend/app/services/expenses.py`](03%20code%20walkthrough_6.md#51-backendappservicesexpensespy-adding-listing-editing-and-deleting-expenses), [`backend/app/services/history.py`](03%20code%20walkthrough_7.md#56-backendappserviceshistorypy-the-activity-history-and-the-bell), [`backend/app/services/imports.py`](03%20code%20walkthrough_7.md#55-backendappservicesimportspy-statement-imports-saved-at-once-and-processed-in-the-background), [`backend/app/services/members.py`](03%20code%20walkthrough_5.md#49-backendappservicesmemberspy-members-roles-and-invites), [`backend/app/services/recurring.py`](03%20code%20walkthrough_7.md#54-backendappservicesrecurringpy-recurring-bills-and-the-scheduled-job), [`backend/app/services/reports.py`](03%20code%20walkthrough_7.md#57-backendappservicesreportspy-the-monthly-report).
 
 ### Connecting back
 
@@ -549,7 +550,7 @@ Every login system stores **hashes**, never passwords, and hands out **tokens** 
 - Lines 34–35 — every other problem (bad signature, malformed text) becomes `NotAuthenticated("Could not validate credentials")`. The two messages let the frontend tell "log in again" from "something is wrong".
 - Line 36 — the payload's `sub` is text, so `int(...)` turns it back into the user id.
 
-**Who uses this file:** `backend/app/api/ws.py`, [`backend/app/core/deps.py`](03%20code%20walkthrough_1.md#8-backendappcoredepspy-the-dependencies-that-identify-the-caller), `backend/app/services/auth.py`.
+**Who uses this file:** `backend/app/api/ws.py`, [`backend/app/core/deps.py`](03%20code%20walkthrough_1.md#8-backendappcoredepspy-the-dependencies-that-identify-the-caller), [`backend/app/services/auth.py`](03%20code%20walkthrough_5.md#47-backendappservicesauthpy-sign-up-login-profile-and-password).
 
 ### Connecting back
 
@@ -671,7 +672,7 @@ Dependency injection is how big FastAPI apps keep authentication and authorizati
 - Lines 64–66 — `get_today` returns the real date; it exists as a dependency so tests can **override** it and pretend it is any day (the tests pin it to 2027-01-15, which keeps date rules repeatable).
 - Line 69 — `Today`: the annotation for "today's date from `get_today`".
 
-**Who uses this file:** `backend/app/api/auth.py`, `backend/app/api/balances.py`, `backend/app/api/budgets.py`, `backend/app/api/categories.py`, `backend/app/api/expenses.py`, `backend/app/api/history.py`, `backend/app/api/imports.py`, `backend/app/api/members.py`, `backend/app/api/recurring.py`, `backend/app/api/wallets.py`, `backend/app/api/ws.py`, `backend/app/services/balances.py`, `backend/app/services/base.py`, `backend/app/services/budgets.py`, `backend/app/services/categories.py`, `backend/app/services/expenses.py`, `backend/app/services/history.py`, `backend/app/services/imports.py`, `backend/app/services/members.py`, `backend/app/services/recurring.py`, `backend/app/services/reports.py`, `backend/app/services/wallets.py`.
+**Who uses this file:** `backend/app/api/auth.py`, `backend/app/api/balances.py`, `backend/app/api/budgets.py`, `backend/app/api/categories.py`, `backend/app/api/expenses.py`, `backend/app/api/history.py`, `backend/app/api/imports.py`, `backend/app/api/members.py`, `backend/app/api/recurring.py`, `backend/app/api/wallets.py`, `backend/app/api/ws.py`, [`backend/app/services/balances.py`](03%20code%20walkthrough_6.md#52-backendappservicesbalancespy-balances-suggestions-and-settle-up-payments), [`backend/app/services/base.py`](03%20code%20walkthrough_5.md#46-backendappservicesbasepy-the-shared-base-class-and-helpers), [`backend/app/services/budgets.py`](03%20code%20walkthrough_6.md#53-backendappservicesbudgetspy-budgets-and-the-80-and-100-alerts), [`backend/app/services/categories.py`](03%20code%20walkthrough_5.md#50-backendappservicescategoriespy-adding-renaming-and-hiding-categories), [`backend/app/services/expenses.py`](03%20code%20walkthrough_6.md#51-backendappservicesexpensespy-adding-listing-editing-and-deleting-expenses), [`backend/app/services/history.py`](03%20code%20walkthrough_7.md#56-backendappserviceshistorypy-the-activity-history-and-the-bell), [`backend/app/services/imports.py`](03%20code%20walkthrough_7.md#55-backendappservicesimportspy-statement-imports-saved-at-once-and-processed-in-the-background), [`backend/app/services/members.py`](03%20code%20walkthrough_5.md#49-backendappservicesmemberspy-members-roles-and-invites), [`backend/app/services/recurring.py`](03%20code%20walkthrough_7.md#54-backendappservicesrecurringpy-recurring-bills-and-the-scheduled-job), [`backend/app/services/reports.py`](03%20code%20walkthrough_7.md#57-backendappservicesreportspy-the-monthly-report), [`backend/app/services/wallets.py`](03%20code%20walkthrough_5.md#48-backendappserviceswalletspy-creating-wallets-the-my-wallets-screen-and-the-dashboard).
 
 ### Connecting back
 
@@ -834,7 +835,7 @@ Chat apps, live dashboards, collaborative editors and notification bells all nee
 - Lines 39–41 — `to_user`: sends to channel `user:<id>`: every open tab of one person.
 - Lines 44–45 — `manager = ConnectionManager()`: the single instance for the whole process. Every file that wants to push a message imports this name, not the class. The comment points to the doc where that lesson came from.
 
-**Who uses this file:** `backend/app/api/ws.py`, `backend/app/services/base.py`, `backend/app/services/imports.py`.
+**Who uses this file:** `backend/app/api/ws.py`, [`backend/app/services/base.py`](03%20code%20walkthrough_5.md#46-backendappservicesbasepy-the-shared-base-class-and-helpers), [`backend/app/services/imports.py`](03%20code%20walkthrough_7.md#55-backendappservicesimportspy-statement-imports-saved-at-once-and-processed-in-the-background).
 
 ### Connecting back
 
@@ -915,6 +916,6 @@ Nearly every product has such timers: nightly reports, expiring sessions, recurr
 
 ### Connecting back
 
-Doc 2 [section 6](02%20architecture.md#6-work-that-happens-without-a-request) shows this in a diagram and explains the lifespan that starts it. The jobs themselves are `RecurringService.run_due` and `NotificationService.cleanup` (part 6).
+Doc 2 [section 6](02%20architecture.md#6-work-that-happens-without-a-request) shows this in a diagram and explains the lifespan that starts it. The jobs themselves are `RecurringService.run_due` and `NotificationService.cleanup` (part 7).
 
 ---

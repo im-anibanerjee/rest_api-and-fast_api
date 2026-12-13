@@ -1,4 +1,4 @@
-# Shared Wallet, doc 3 of 5: every folder and file, line by line (part 4 of 7)
+# Shared Wallet, doc 3 of 5: every folder and file, line by line (part 4 of 8)
 
 This is part 4 of doc 3. Doc 2 showed the whole project from above, with its folder tree; this doc goes **into** every folder and file, in the order the tree lists them, and explains every line. This part covers **the SQL queries: `repositories/`**.
 
@@ -8,9 +8,10 @@ This is part 4 of doc 3. Doc 2 showed the whole project from above, with its fol
 - [part 2 (`03 code walkthrough_2.md`): the pure rules and the tables: `domain/` and `models/`, sections 12–27](03%20code%20walkthrough_2.md)
 - [part 3 (`03 code walkthrough_3.md`): the shapes of the data on the wire: `schemas/`, sections 28–35](03%20code%20walkthrough_3.md)
 - **part 4 (`03 code walkthrough_4.md`): the SQL queries: `repositories/`, sections 36–44** (this part)
-- part 5 (`03 code walkthrough_5.md`): the business rules, first half: `services/`, sections 45–50 (not written yet)
-- part 6 (`03 code walkthrough_6.md`): the business rules, second half: `services/`, sections 51–57 (not written yet)
-- part 7 (`03 code walkthrough_7.md`): the routes: `api/`, sections 58–69 (not written yet)
+- [part 5 (`03 code walkthrough_5.md`): the business rules, first half: `services/`, sections 45–50](03%20code%20walkthrough_5.md)
+- [part 6 (`03 code walkthrough_6.md`): the business rules, second half (1 of 2): expenses, balances, budgets in `services/`, sections 51–53](03%20code%20walkthrough_6.md)
+- [part 7 (`03 code walkthrough_7.md`): the business rules, second half (2 of 2): recurring, imports, history, reports in `services/`, sections 54–57](03%20code%20walkthrough_7.md)
+- part 8 (`03 code walkthrough_8.md`): the routes: `api/`, sections 58–69 (not written yet)
 
 **How each file is explained:** a folder starts with a short list of what each of its files does. Then each file has its own numbered section with the same five parts as every doc in this series: *Simple version*, *Real-life example*, *Real-world use case*, *Technical deep dive* (the whole file with line numbers, then what each line does) and *Connecting back*. Under the code, **Who uses this file** lists the files that import it, found by reading the real `import` lines; doc 4 (button by button) and doc 5 (call chains by topic) link back to these sections for the line-level detail.
 
@@ -150,11 +151,11 @@ Case-insensitive lookups stop two people registering as `Ravi` and `ravi`. Looki
 - Line 33 — `User.id.in_(user_ids)` becomes `WHERE users.id IN (...)`; only the two needed columns are selected.
 - Line 34 — `rows.all()` is a list of `(id, display_name)` pairs, and `dict(...)` turns those pairs into the dictionary.
 
-**Who uses this file:** `backend/app/services/auth.py`, `backend/app/services/balances.py`, `backend/app/services/expenses.py`, `backend/app/services/imports.py`, `backend/app/services/members.py`, `backend/app/services/recurring.py`, `backend/app/services/reports.py`.
+**Who uses this file:** [`backend/app/services/auth.py`](03%20code%20walkthrough_5.md#47-backendappservicesauthpy-sign-up-login-profile-and-password), [`backend/app/services/balances.py`](03%20code%20walkthrough_6.md#52-backendappservicesbalancespy-balances-suggestions-and-settle-up-payments), [`backend/app/services/expenses.py`](03%20code%20walkthrough_6.md#51-backendappservicesexpensespy-adding-listing-editing-and-deleting-expenses), [`backend/app/services/imports.py`](03%20code%20walkthrough_7.md#55-backendappservicesimportspy-statement-imports-saved-at-once-and-processed-in-the-background), [`backend/app/services/members.py`](03%20code%20walkthrough_5.md#49-backendappservicesmemberspy-members-roles-and-invites), [`backend/app/services/recurring.py`](03%20code%20walkthrough_7.md#54-backendappservicesrecurringpy-recurring-bills-and-the-scheduled-job), [`backend/app/services/reports.py`](03%20code%20walkthrough_7.md#57-backendappservicesreportspy-the-monthly-report).
 
 ### Connecting back
 
-Used by `services/auth.py`, `services/members.py` and anything that fills names into responses (parts 5 and 6). The repository never commits: `add` only **stages** the user; the service commits.
+Used by `services/auth.py`, `services/members.py` and anything that fills names into responses (parts 5 to 7). The repository never commits: `add` only **stages** the user; the service commits.
 
 ---
 
@@ -277,7 +278,7 @@ Listing a person's wallets, joining with the membership to get the role, and cou
 - Lines 63–67 — `owner_id` returns the one owner's user id (`role == "owner"`).
 - Lines 69–71 — `delete_membership` removes a membership row; `await self.db.delete(...)` stages the delete, and the service commits.
 
-**Who uses this file:** `backend/app/services/balances.py`, `backend/app/services/base.py`, `backend/app/services/budgets.py`, `backend/app/services/expenses.py`, `backend/app/services/imports.py`, `backend/app/services/members.py`, `backend/app/services/recurring.py`, `backend/app/services/wallets.py`.
+**Who uses this file:** [`backend/app/services/balances.py`](03%20code%20walkthrough_6.md#52-backendappservicesbalancespy-balances-suggestions-and-settle-up-payments), [`backend/app/services/base.py`](03%20code%20walkthrough_5.md#46-backendappservicesbasepy-the-shared-base-class-and-helpers), [`backend/app/services/budgets.py`](03%20code%20walkthrough_6.md#53-backendappservicesbudgetspy-budgets-and-the-80-and-100-alerts), [`backend/app/services/expenses.py`](03%20code%20walkthrough_6.md#51-backendappservicesexpensespy-adding-listing-editing-and-deleting-expenses), [`backend/app/services/imports.py`](03%20code%20walkthrough_7.md#55-backendappservicesimportspy-statement-imports-saved-at-once-and-processed-in-the-background), [`backend/app/services/members.py`](03%20code%20walkthrough_5.md#49-backendappservicesmemberspy-members-roles-and-invites), [`backend/app/services/recurring.py`](03%20code%20walkthrough_7.md#54-backendappservicesrecurringpy-recurring-bills-and-the-scheduled-job), [`backend/app/services/wallets.py`](03%20code%20walkthrough_5.md#48-backendappserviceswalletspy-creating-wallets-the-my-wallets-screen-and-the-dashboard).
 
 ### Connecting back
 
@@ -372,7 +373,7 @@ Joining the `users` table **twice** (once for the person invited, once for the p
 - Lines 41–43 — `pending_for_wallet` adds `WHERE wallet_id = ...` to the shared query, runs it and returns the rows as a list of tuples.
 - Lines 45–47 — `pending_for_user` adds `WHERE user_id = ...`: the invites waiting for one person's answer (the bell and the invites screen).
 
-**Who uses this file:** `backend/app/services/members.py`.
+**Who uses this file:** [`backend/app/services/members.py`](03%20code%20walkthrough_5.md#49-backendappservicesmemberspy-members-roles-and-invites).
 
 ### Connecting back
 
@@ -462,7 +463,7 @@ Putting the default names next to the code that inserts them keeps "what a new w
 - Line 42 — selects only the id and the name for those ids.
 - Line 43 — turns the pairs into a dictionary.
 
-**Who uses this file:** `backend/app/services/budgets.py`, `backend/app/services/categories.py`, `backend/app/services/expenses.py`, `backend/app/services/imports.py`, `backend/app/services/recurring.py`, `backend/app/services/reports.py`, `backend/app/services/wallets.py`.
+**Who uses this file:** [`backend/app/services/budgets.py`](03%20code%20walkthrough_6.md#53-backendappservicesbudgetspy-budgets-and-the-80-and-100-alerts), [`backend/app/services/categories.py`](03%20code%20walkthrough_5.md#50-backendappservicescategoriespy-adding-renaming-and-hiding-categories), [`backend/app/services/expenses.py`](03%20code%20walkthrough_6.md#51-backendappservicesexpensespy-adding-listing-editing-and-deleting-expenses), [`backend/app/services/imports.py`](03%20code%20walkthrough_7.md#55-backendappservicesimportspy-statement-imports-saved-at-once-and-processed-in-the-background), [`backend/app/services/recurring.py`](03%20code%20walkthrough_7.md#54-backendappservicesrecurringpy-recurring-bills-and-the-scheduled-job), [`backend/app/services/reports.py`](03%20code%20walkthrough_7.md#57-backendappservicesreportspy-the-monthly-report), [`backend/app/services/wallets.py`](03%20code%20walkthrough_5.md#48-backendappserviceswalletspy-creating-wallets-the-my-wallets-screen-and-the-dashboard).
 
 ### Connecting back
 
@@ -687,11 +688,11 @@ Doing the adding up **inside the database** (`SUM ... GROUP BY`) is far faster t
 - Lines 151–153 — loops the rows and adds each amount to the sender's total and the receiver's total (`dict.get(key, 0)` gives 0 for a first-time key).
 - Line 154 — returns both.
 
-**Who uses this file:** `backend/app/api/expenses.py`, `backend/app/services/balances.py`, `backend/app/services/base.py`, `backend/app/services/budgets.py`, `backend/app/services/expenses.py`, `backend/app/services/imports.py`, `backend/app/services/recurring.py`, `backend/app/services/reports.py`, `backend/app/services/wallets.py`.
+**Who uses this file:** `backend/app/api/expenses.py`, [`backend/app/services/balances.py`](03%20code%20walkthrough_6.md#52-backendappservicesbalancespy-balances-suggestions-and-settle-up-payments), [`backend/app/services/base.py`](03%20code%20walkthrough_5.md#46-backendappservicesbasepy-the-shared-base-class-and-helpers), [`backend/app/services/budgets.py`](03%20code%20walkthrough_6.md#53-backendappservicesbudgetspy-budgets-and-the-80-and-100-alerts), [`backend/app/services/expenses.py`](03%20code%20walkthrough_6.md#51-backendappservicesexpensespy-adding-listing-editing-and-deleting-expenses), [`backend/app/services/imports.py`](03%20code%20walkthrough_7.md#55-backendappservicesimportspy-statement-imports-saved-at-once-and-processed-in-the-background), [`backend/app/services/recurring.py`](03%20code%20walkthrough_7.md#54-backendappservicesrecurringpy-recurring-bills-and-the-scheduled-job), [`backend/app/services/reports.py`](03%20code%20walkthrough_7.md#57-backendappservicesreportspy-the-monthly-report), [`backend/app/services/wallets.py`](03%20code%20walkthrough_5.md#48-backendappserviceswalletspy-creating-wallets-the-my-wallets-screen-and-the-dashboard).
 
 ### Connecting back
 
-[Doc 1 section 8](01%20app%20overview.md#8-adding-an-expense-and-splitting-it) and [section 9](01%20app%20overview.md#9-balances-and-settling-up) describe the behaviour. `services/expenses.py`, `services/balances.py`, `services/budgets.py`, `services/reports.py`, `services/recurring.py` and `services/imports.py` (part 6) call these methods. The real SQL is shown below, produced by compiling these queries.
+[Doc 1 section 8](01%20app%20overview.md#8-adding-an-expense-and-splitting-it) and [section 9](01%20app%20overview.md#9-balances-and-settling-up) describe the behaviour. `services/expenses.py`, `services/balances.py`, `services/budgets.py`, `services/reports.py`, `services/recurring.py` and `services/imports.py` (parts 6 and 7) call these methods. The real SQL is shown below, produced by compiling these queries.
 
 ---
 
@@ -772,7 +773,7 @@ Letting the database's **unique key** decide who was first is safer than "check,
 - Lines 36–39 — runs an `INSERT ... ON CONFLICT DO NOTHING RETURNING id`. Real SQL: `INSERT INTO budget_alerts (wallet_id, category_id, month, level) VALUES (1, 2, '2027-01', 80) ON CONFLICT DO NOTHING RETURNING budget_alerts.id`. If a row with that wallet, category, month and level already exists, the database does nothing and returns no row.
 - Line 40 — `result.scalar()` is the new id, or `None` when nothing was inserted; the method answers true only for a real insert.
 
-**Who uses this file:** `backend/app/services/budgets.py`, `backend/app/services/reports.py`.
+**Who uses this file:** [`backend/app/services/budgets.py`](03%20code%20walkthrough_6.md#53-backendappservicesbudgetspy-budgets-and-the-80-and-100-alerts), [`backend/app/services/reports.py`](03%20code%20walkthrough_7.md#57-backendappservicesreportspy-the-monthly-report).
 
 ### Connecting back
 
@@ -859,11 +860,11 @@ A job board with a clip on each card. A worker takes a card by clipping it; if a
 - Lines 39–40 — `lock`.
 - Lines 41–43 — selects the bill by id with `.with_for_update(skip_locked=True)`. Real SQL: `SELECT recurring_bills... WHERE recurring_bills.id = 3 FOR UPDATE SKIP LOCKED`. `FOR UPDATE` locks the row until the transaction commits or rolls back; `SKIP LOCKED` makes a second worker get **no row** (`None`) instead of waiting. The service treats `None` as "someone else has it, skip".
 
-**Who uses this file:** `backend/app/services/recurring.py`.
+**Who uses this file:** [`backend/app/services/recurring.py`](03%20code%20walkthrough_7.md#54-backendappservicesrecurringpy-recurring-bills-and-the-scheduled-job).
 
 ### Connecting back
 
-[Doc 1 section 12](01%20app%20overview.md#12-recurring-bills) describes the feature; doc 2 [section 6](02%20architecture.md#6-work-that-happens-without-a-request) explains the scheduler. `services/recurring.py` (part 6) uses `due_ids` to find the work and `lock` for each bill.
+[Doc 1 section 12](01%20app%20overview.md#12-recurring-bills) describes the feature; doc 2 [section 6](02%20architecture.md#6-work-that-happens-without-a-request) explains the scheduler. `services/recurring.py` (part 7) uses `due_ids` to find the work and `lock` for each bill.
 
 ---
 
@@ -1002,10 +1003,10 @@ Leaving out `update` and `delete` for the audit trail means no code path can rew
 - Lines 77–79 — `mark_all_read` is one `UPDATE` for every unread notification of a person. Real SQL: `UPDATE notifications SET read=true WHERE notifications.user_id = 1 AND notifications.read IS false`.
 - Lines 81–84 — `delete_older_than` removes every notification created before the cutoff and returns how many went (`result.rowcount`); the notification clean-up in `services/history.py` calls it with a cutoff of "now minus the configured number of days".
 
-**Who uses this file:** `backend/app/services/history.py`, `backend/app/services/imports.py`.
+**Who uses this file:** [`backend/app/services/history.py`](03%20code%20walkthrough_7.md#56-backendappserviceshistorypy-the-activity-history-and-the-bell), [`backend/app/services/imports.py`](03%20code%20walkthrough_7.md#55-backendappservicesimportspy-statement-imports-saved-at-once-and-processed-in-the-background).
 
 ### Connecting back
 
-[Doc 1 section 14](01%20app%20overview.md#14-activity-history) and [section 15](01%20app%20overview.md#15-notifications) describe these features. `services/history.py` and `services/imports.py` (part 6) use them. The test `test_activity_cannot_be_changed` (part 9) checks the "no update" rule from the outside: PUT and DELETE on history answer 405.
+[Doc 1 section 14](01%20app%20overview.md#14-activity-history) and [section 15](01%20app%20overview.md#15-notifications) describe these features. `services/history.py` and `services/imports.py` (part 7) use them. The test `test_activity_cannot_be_changed` (part 10) checks the "no update" rule from the outside: PUT and DELETE on history answer 405.
 
 ---
