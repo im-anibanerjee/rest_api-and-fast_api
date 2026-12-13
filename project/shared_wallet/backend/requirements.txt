@@ -1,0 +1,17 @@
+# the versions the app and its 54 tests were run with
+fastapi==0.165.0
+uvicorn==0.54.0
+sqlalchemy==2.1.9
+asyncpg==0.32.0
+alembic==1.20.1
+pydantic==2.13.5
+pydantic-settings==2.16.3
+email-validator==2.4.0
+bcrypt==5.0.0
+pyjwt==2.15.0
+python-multipart==0.0.32
+openpyxl==3.1.5
+websockets==17.4
+# tests only
+pytest==9.1.1
+httpx==0.29.0

@@ -1,0 +1,6 @@
+# files a computer makes by itself; they never belong in git
+__pycache__/
+.pytest_cache/
+.env
+node_modules/
+dist/
