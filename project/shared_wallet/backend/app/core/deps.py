@@ -14,13 +14,16 @@ from app.domain.roles import Role
 from app.models import Membership, User, Wallet
 
 # tells fastapi (and the /docs page) that the token comes from POST /auth/token
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/token")
+# auto_error=False: a missing token gives None here, and get_current_user raises our own error, so even this 401 has our json shape
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/token", auto_error=False)
 
 DB = Annotated[AsyncSession, Depends(get_db)]
 
 
-async def get_current_user(db: DB, token: Annotated[str, Depends(oauth2_scheme)]) -> User:
+async def get_current_user(db: DB, token: Annotated[str | None, Depends(oauth2_scheme)]) -> User:
     """ reads the bearer token and loads the user it belongs to """
+    if token is None:
+        raise NotAuthenticated("Not authenticated")
     user = await db.get(User, read_access_token(token))
     if user is None:
         raise NotAuthenticated("Could not validate credentials")

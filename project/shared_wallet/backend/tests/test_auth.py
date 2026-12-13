@@ -54,6 +54,9 @@ def test_no_token(api):
     """ no Authorization header at all """
     response = api.get(None, "/wallets")
     assert response.status_code == 401
+    # the same json shape as every other error, and the header that tells a client how to log in
+    assert response.json() == {"error": "not_authenticated", "detail": "Not authenticated"}
+    assert response.headers["WWW-Authenticate"] == "Bearer"
 
 
 def test_profile_and_password(api):
