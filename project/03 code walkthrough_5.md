@@ -11,7 +11,7 @@ This is part 5 of doc 3. Doc 2 showed the whole project from above, with its fol
 - **part 5 (`03 code walkthrough_5.md`): the business rules, first half: `services/`, sections 45–50** (this part)
 - [part 6 (`03 code walkthrough_6.md`): the business rules, second half (1 of 2): expenses, balances, budgets in `services/`, sections 51–53](03%20code%20walkthrough_6.md)
 - [part 7 (`03 code walkthrough_7.md`): the business rules, second half (2 of 2): recurring, imports, history, reports in `services/`, sections 54–57](03%20code%20walkthrough_7.md)
-- part 8 (`03 code walkthrough_8.md`): the routes: `api/`, sections 58–69 (not written yet)
+- [part 8 (`03 code walkthrough_8.md`): the routes: `api/`, sections 58–69](03%20code%20walkthrough_8.md)
 
 **How each file is explained:** a folder starts with a short list of what each of its files does. Then each file has its own numbered section with the same five parts as every doc in this series: *Simple version*, *Real-life example*, *Real-world use case*, *Technical deep dive* (the whole file with line numbers, then what each line does) and *Connecting back*. Under the code, **Who uses this file** lists the files that import it, found by reading the real `import` lines; doc 4 (button by button) and doc 5 (call chains by topic) link back to these sections for the line-level detail.
 
@@ -330,7 +330,7 @@ Two security habits live here: **never store a password** (only its hash), and *
 - Line 48 — saves the hash of the new password.
 - Line 49 — commits.
 
-**Who uses this file:** `backend/app/api/auth.py`.
+**Who uses this file:** [`backend/app/api/auth.py`](03%20code%20walkthrough_8.md#59-backendappapiauthpy-register-log-in-profile-and-password-routes).
 
 ### Connecting back
 
@@ -511,7 +511,7 @@ One use case that changes several tables should be **one transaction**: a wallet
 - Line 83 — the five newest expenses: an empty `ExpenseFilters()` (no filtering), page 1, page size 5; the total count (`_`) is ignored.
 - Lines 84–89 — builds the `DashboardOut`: the month text, today's date, this person's balance, the budget bars for the month and the expense rows with names filled in.
 
-**Who uses this file:** `backend/app/api/wallets.py`.
+**Who uses this file:** [`backend/app/api/wallets.py`](03%20code%20walkthrough_8.md#60-backendappapiwalletspy-wallet-routes).
 
 ### Connecting back
 
@@ -851,7 +851,7 @@ The club's membership office. The gold-badge holder can invite people by name; t
 - Line 191 — live message.
 - Line 192 — commit.
 
-**Who uses this file:** `backend/app/api/members.py`.
+**Who uses this file:** [`backend/app/api/members.py`](03%20code%20walkthrough_8.md#61-backendappapimemberspy-member-and-invite-routes).
 
 ### Connecting back
 
@@ -982,7 +982,7 @@ The labelled bins in the club room. The gold-badge holder can add a bin or chang
 - Line 59 — commit.
 - Line 60 — returns the category.
 
-**Who uses this file:** `backend/app/api/categories.py`.
+**Who uses this file:** [`backend/app/api/categories.py`](03%20code%20walkthrough_8.md#62-backendappapicategoriespy-category-routes).
 
 ### Connecting back
 

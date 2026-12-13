@@ -11,7 +11,7 @@ This is part 3 of doc 3. Doc 2 showed the whole project from above, with its fol
 - [part 5 (`03 code walkthrough_5.md`): the business rules, first half: `services/`, sections 45–50](03%20code%20walkthrough_5.md)
 - [part 6 (`03 code walkthrough_6.md`): the business rules, second half (1 of 2): expenses, balances, budgets in `services/`, sections 51–53](03%20code%20walkthrough_6.md)
 - [part 7 (`03 code walkthrough_7.md`): the business rules, second half (2 of 2): recurring, imports, history, reports in `services/`, sections 54–57](03%20code%20walkthrough_7.md)
-- part 8 (`03 code walkthrough_8.md`): the routes: `api/`, sections 58–69 (not written yet)
+- [part 8 (`03 code walkthrough_8.md`): the routes: `api/`, sections 58–69](03%20code%20walkthrough_8.md)
 
 **How each file is explained:** a folder starts with a short list of what each of its files does. Then each file has its own numbered section with the same five parts as every doc in this series: *Simple version*, *Real-life example*, *Real-world use case*, *Technical deep dive* (the whole file with line numbers, then what each line does) and *Connecting back*. Under the code, **Who uses this file** lists the files that import it, found by reading the real `import` lines; doc 4 (button by button) and doc 5 (call chains by topic) link back to these sections for the line-level detail.
 
@@ -125,7 +125,7 @@ A page envelope and "read from the ORM object" are the two things almost every A
 - Line 14 — `total`: how many things match in all, not just on this page.
 - Lines 15–16 — `page` (which page this is) and `page_size` (how many per page).
 
-**Who uses this file:** `backend/app/api/expenses.py`, `backend/app/api/history.py`, [`backend/app/schemas/auth.py`](03%20code%20walkthrough_3.md#30-backendappschemasauthpy-register-login-and-profile-shapes), [`backend/app/schemas/budgets.py`](03%20code%20walkthrough_3.md#33-backendappschemasbudgetspy-budgets-and-the-dashboard), [`backend/app/schemas/expenses.py`](03%20code%20walkthrough_3.md#32-backendappschemasexpensespy-expenses-balances-and-settle-ups), [`backend/app/schemas/misc.py`](03%20code%20walkthrough_3.md#35-backendappschemasmiscpy-imports-activity-notifications-and-the-report), [`backend/app/schemas/recurring.py`](03%20code%20walkthrough_3.md#34-backendappschemasrecurringpy-recurring-bills), [`backend/app/schemas/wallets.py`](03%20code%20walkthrough_3.md#31-backendappschemaswalletspy-wallets-members-invites-and-categories), [`backend/app/services/expenses.py`](03%20code%20walkthrough_6.md#51-backendappservicesexpensespy-adding-listing-editing-and-deleting-expenses), [`backend/app/services/history.py`](03%20code%20walkthrough_7.md#56-backendappserviceshistorypy-the-activity-history-and-the-bell).
+**Who uses this file:** [`backend/app/api/expenses.py`](03%20code%20walkthrough_8.md#63-backendappapiexpensespy-expense-routes-and-the-search-filters), [`backend/app/api/history.py`](03%20code%20walkthrough_8.md#68-backendappapihistorypy-activity-report-and-notification-routes), [`backend/app/schemas/auth.py`](03%20code%20walkthrough_3.md#30-backendappschemasauthpy-register-login-and-profile-shapes), [`backend/app/schemas/budgets.py`](03%20code%20walkthrough_3.md#33-backendappschemasbudgetspy-budgets-and-the-dashboard), [`backend/app/schemas/expenses.py`](03%20code%20walkthrough_3.md#32-backendappschemasexpensespy-expenses-balances-and-settle-ups), [`backend/app/schemas/misc.py`](03%20code%20walkthrough_3.md#35-backendappschemasmiscpy-imports-activity-notifications-and-the-report), [`backend/app/schemas/recurring.py`](03%20code%20walkthrough_3.md#34-backendappschemasrecurringpy-recurring-bills), [`backend/app/schemas/wallets.py`](03%20code%20walkthrough_3.md#31-backendappschemaswalletspy-wallets-members-invites-and-categories), [`backend/app/services/expenses.py`](03%20code%20walkthrough_6.md#51-backendappservicesexpensespy-adding-listing-editing-and-deleting-expenses), [`backend/app/services/history.py`](03%20code%20walkthrough_7.md#56-backendappserviceshistorypy-the-activity-history-and-the-bell).
 
 ### Connecting back
 
@@ -209,7 +209,7 @@ Checking input at the edge keeps bad data out of the whole system, and separate 
 - Lines 31–34 — `ProfileUpdate`: the profile form carries only the display name, 1 to 50 characters.
 - Lines 37–41 — `PasswordChange`: the old password (any text, it is only compared against the stored hash) and the new one with the same 8 to 72 rule.
 
-**Who uses this file:** `backend/app/api/auth.py`, [`backend/app/services/auth.py`](03%20code%20walkthrough_5.md#47-backendappservicesauthpy-sign-up-login-profile-and-password).
+**Who uses this file:** [`backend/app/api/auth.py`](03%20code%20walkthrough_8.md#59-backendappapiauthpy-register-log-in-profile-and-password-routes), [`backend/app/services/auth.py`](03%20code%20walkthrough_5.md#47-backendappservicesauthpy-sign-up-login-profile-and-password).
 
 ### Connecting back
 
@@ -366,7 +366,7 @@ The forms and receipts of the club office. Some are blank forms you fill in (`..
 - Lines 96–100 — `CategoryUpdate`: rename or hide/unhide; both fields optional. Real result: `CategoryUpdate(hidden=True)` carries `{'name': None, 'hidden': True}`.
 - Lines 103–108 — `CategoryOut`: id, name and whether it is hidden.
 
-**Who uses this file:** `backend/app/api/categories.py`, `backend/app/api/members.py`, `backend/app/api/wallets.py`, [`backend/app/services/categories.py`](03%20code%20walkthrough_5.md#50-backendappservicescategoriespy-adding-renaming-and-hiding-categories), [`backend/app/services/members.py`](03%20code%20walkthrough_5.md#49-backendappservicesmemberspy-members-roles-and-invites), [`backend/app/services/wallets.py`](03%20code%20walkthrough_5.md#48-backendappserviceswalletspy-creating-wallets-the-my-wallets-screen-and-the-dashboard).
+**Who uses this file:** [`backend/app/api/categories.py`](03%20code%20walkthrough_8.md#62-backendappapicategoriespy-category-routes), [`backend/app/api/members.py`](03%20code%20walkthrough_8.md#61-backendappapimemberspy-member-and-invite-routes), [`backend/app/api/wallets.py`](03%20code%20walkthrough_8.md#60-backendappapiwalletspy-wallet-routes), [`backend/app/services/categories.py`](03%20code%20walkthrough_5.md#50-backendappservicescategoriespy-adding-renaming-and-hiding-categories), [`backend/app/services/members.py`](03%20code%20walkthrough_5.md#49-backendappservicesmemberspy-members-roles-and-invites), [`backend/app/services/wallets.py`](03%20code%20walkthrough_5.md#48-backendappserviceswalletspy-creating-wallets-the-my-wallets-screen-and-the-dashboard).
 
 ### Connecting back
 
@@ -534,7 +534,7 @@ Every limit written here is **a rule enforced for free**: the service layer can 
 - Lines 92–99 — `SettlementIn`: the record-a-payment form: who paid, who received, the amount (above zero, at most the maximum), the date and an optional note of at most 100 characters. Real result for an amount of 0: `Input should be greater than 0`.
 - Lines 102–115 — `SettlementOut`: one recorded payment with both names, the creator, the `deleted` flag and the creation time.
 
-**Who uses this file:** `backend/app/api/balances.py`, `backend/app/api/expenses.py`, [`backend/app/schemas/budgets.py`](03%20code%20walkthrough_3.md#33-backendappschemasbudgetspy-budgets-and-the-dashboard), [`backend/app/schemas/recurring.py`](03%20code%20walkthrough_3.md#34-backendappschemasrecurringpy-recurring-bills), [`backend/app/services/balances.py`](03%20code%20walkthrough_6.md#52-backendappservicesbalancespy-balances-suggestions-and-settle-up-payments), [`backend/app/services/expenses.py`](03%20code%20walkthrough_6.md#51-backendappservicesexpensespy-adding-listing-editing-and-deleting-expenses), [`backend/app/services/recurring.py`](03%20code%20walkthrough_7.md#54-backendappservicesrecurringpy-recurring-bills-and-the-scheduled-job).
+**Who uses this file:** [`backend/app/api/balances.py`](03%20code%20walkthrough_8.md#64-backendappapibalancespy-balance-and-settle-up-routes), [`backend/app/api/expenses.py`](03%20code%20walkthrough_8.md#63-backendappapiexpensespy-expense-routes-and-the-search-filters), [`backend/app/schemas/budgets.py`](03%20code%20walkthrough_3.md#33-backendappschemasbudgetspy-budgets-and-the-dashboard), [`backend/app/schemas/recurring.py`](03%20code%20walkthrough_3.md#34-backendappschemasrecurringpy-recurring-bills), [`backend/app/services/balances.py`](03%20code%20walkthrough_6.md#52-backendappservicesbalancespy-balances-suggestions-and-settle-up-payments), [`backend/app/services/expenses.py`](03%20code%20walkthrough_6.md#51-backendappservicesexpensespy-adding-listing-editing-and-deleting-expenses), [`backend/app/services/recurring.py`](03%20code%20walkthrough_7.md#54-backendappservicesrecurringpy-recurring-bills-and-the-scheduled-job).
 
 ### Connecting back
 
@@ -615,7 +615,7 @@ Backends often add an aggregate answer for a screen that would otherwise need ma
 - Lines 26–30 — `BudgetsOut`: the budgets screen: the month (a text like `2027-01`) and the list of bars.
 - Lines 33–40 — `DashboardOut`: everything the dashboard shows in one request: the month, today's date, your balance, the budget bars and the latest expenses.
 
-**Who uses this file:** `backend/app/api/budgets.py`, `backend/app/api/wallets.py`, [`backend/app/services/budgets.py`](03%20code%20walkthrough_6.md#53-backendappservicesbudgetspy-budgets-and-the-80-and-100-alerts), [`backend/app/services/wallets.py`](03%20code%20walkthrough_5.md#48-backendappserviceswalletspy-creating-wallets-the-my-wallets-screen-and-the-dashboard).
+**Who uses this file:** [`backend/app/api/budgets.py`](03%20code%20walkthrough_8.md#65-backendappapibudgetspy-budget-routes), [`backend/app/api/wallets.py`](03%20code%20walkthrough_8.md#60-backendappapiwalletspy-wallet-routes), [`backend/app/services/budgets.py`](03%20code%20walkthrough_6.md#53-backendappservicesbudgetspy-budgets-and-the-80-and-100-alerts), [`backend/app/services/wallets.py`](03%20code%20walkthrough_5.md#48-backendappserviceswalletspy-creating-wallets-the-my-wallets-screen-and-the-dashboard).
 
 ### Connecting back
 
@@ -720,7 +720,7 @@ A **model validator** is how pydantic checks a rule that involves several fields
 - Lines 34–37 — `RecurringStatus`: the new status: `active` (resume), `paused` or `stopped`.
 - Lines 40–55 — `RecurringOut`: one bill with names filled in, the shares, the schedule, the next due date and the status.
 
-**Who uses this file:** `backend/app/api/recurring.py`, [`backend/app/services/recurring.py`](03%20code%20walkthrough_7.md#54-backendappservicesrecurringpy-recurring-bills-and-the-scheduled-job).
+**Who uses this file:** [`backend/app/api/recurring.py`](03%20code%20walkthrough_8.md#66-backendappapirecurringpy-recurring-bill-routes), [`backend/app/services/recurring.py`](03%20code%20walkthrough_7.md#54-backendappservicesrecurringpy-recurring-bills-and-the-scheduled-job).
 
 ### Connecting back
 
@@ -842,7 +842,7 @@ Read-only answers have no input rules to enforce, so they are plain lists of fie
 - Lines 64–71 — `PersonTotal`: one person in the report: what they paid, their share and the difference.
 - Lines 74–81 — `MonthlyReport`: the month, the total, the number of expenses, and the two lists above.
 
-**Who uses this file:** `backend/app/api/history.py`, `backend/app/api/imports.py`, [`backend/app/services/history.py`](03%20code%20walkthrough_7.md#56-backendappserviceshistorypy-the-activity-history-and-the-bell), [`backend/app/services/imports.py`](03%20code%20walkthrough_7.md#55-backendappservicesimportspy-statement-imports-saved-at-once-and-processed-in-the-background), [`backend/app/services/reports.py`](03%20code%20walkthrough_7.md#57-backendappservicesreportspy-the-monthly-report).
+**Who uses this file:** [`backend/app/api/history.py`](03%20code%20walkthrough_8.md#68-backendappapihistorypy-activity-report-and-notification-routes), [`backend/app/api/imports.py`](03%20code%20walkthrough_8.md#67-backendappapiimportspy-statement-import-routes), [`backend/app/services/history.py`](03%20code%20walkthrough_7.md#56-backendappserviceshistorypy-the-activity-history-and-the-bell), [`backend/app/services/imports.py`](03%20code%20walkthrough_7.md#55-backendappservicesimportspy-statement-imports-saved-at-once-and-processed-in-the-background), [`backend/app/services/reports.py`](03%20code%20walkthrough_7.md#57-backendappservicesreportspy-the-monthly-report).
 
 ### Connecting back
 

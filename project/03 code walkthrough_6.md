@@ -11,7 +11,7 @@ This is part 6 of doc 3. Doc 2 showed the whole project from above, with its fol
 - [part 5 (`03 code walkthrough_5.md`): the business rules, first half: `services/`, sections 45–50](03%20code%20walkthrough_5.md)
 - **part 6 (`03 code walkthrough_6.md`): the business rules, second half (1 of 2): expenses, balances, budgets in `services/`, sections 51–53** (this part)
 - [part 7 (`03 code walkthrough_7.md`): the business rules, second half (2 of 2): recurring, imports, history, reports in `services/`, sections 54–57](03%20code%20walkthrough_7.md)
-- part 8 (`03 code walkthrough_8.md`): the routes: `api/`, sections 58–69 (not written yet)
+- [part 8 (`03 code walkthrough_8.md`): the routes: `api/`, sections 58–69](03%20code%20walkthrough_8.md)
 
 **How each file is explained:** a folder starts with a short list of what each of its files does. Then each file has its own numbered section with the same five parts as every doc in this series: *Simple version*, *Real-life example*, *Real-world use case*, *Technical deep dive* (the whole file with line numbers, then what each line does) and *Connecting back*. Under the code, **Who uses this file** lists the files that import it, found by reading the real `import` lines; doc 4 (button by button) and doc 5 (call chains by topic) link back to these sections for the line-level detail.
 
@@ -352,7 +352,7 @@ The club's cashier. Before taking a bill the cashier checks your badge, checks t
 - Lines 184–191 — the six things that can change, as `(before, after)` pairs, amounts shown with `format_rupees`.
 - Line 192 — keeps only the pairs that differ. Real result for an edit from ₹900.00 Groceries to ₹1,200.00 Eating out: `{'amount': ['₹900.00', '₹1,200.00'], 'category': ['Groceries', 'Eating out'], 'split': ['equal: Ravi ₹450.00, Priya ₹450.00', 'equal: Ravi ₹600.00, Priya ₹600.00']}`.
 
-**Who uses this file:** `backend/app/api/expenses.py`, [`backend/app/services/recurring.py`](03%20code%20walkthrough_7.md#54-backendappservicesrecurringpy-recurring-bills-and-the-scheduled-job), [`backend/app/services/wallets.py`](03%20code%20walkthrough_5.md#48-backendappserviceswalletspy-creating-wallets-the-my-wallets-screen-and-the-dashboard).
+**Who uses this file:** [`backend/app/api/expenses.py`](03%20code%20walkthrough_8.md#63-backendappapiexpensespy-expense-routes-and-the-search-filters), [`backend/app/services/recurring.py`](03%20code%20walkthrough_7.md#54-backendappservicesrecurringpy-recurring-bills-and-the-scheduled-job), [`backend/app/services/wallets.py`](03%20code%20walkthrough_5.md#48-backendappserviceswalletspy-creating-wallets-the-my-wallets-screen-and-the-dashboard).
 
 ### Connecting back
 
@@ -528,7 +528,7 @@ Storing only **facts** (expenses and payments) and working out the **balance** e
 - Line 88 — live message.
 - Line 89 — commit.
 
-**Who uses this file:** `backend/app/api/balances.py`.
+**Who uses this file:** [`backend/app/api/balances.py`](03%20code%20walkthrough_8.md#64-backendappapibalancespy-balance-and-settle-up-routes).
 
 ### Connecting back
 
@@ -714,7 +714,7 @@ A fuel gauge with two warning lights. The first comes on at 80%, the second at 1
 - Line 94 — live message.
 - Line 95 — commit.
 
-**Who uses this file:** `backend/app/api/budgets.py`, [`backend/app/services/expenses.py`](03%20code%20walkthrough_6.md#51-backendappservicesexpensespy-adding-listing-editing-and-deleting-expenses), [`backend/app/services/imports.py`](03%20code%20walkthrough_7.md#55-backendappservicesimportspy-statement-imports-saved-at-once-and-processed-in-the-background), [`backend/app/services/recurring.py`](03%20code%20walkthrough_7.md#54-backendappservicesrecurringpy-recurring-bills-and-the-scheduled-job), [`backend/app/services/wallets.py`](03%20code%20walkthrough_5.md#48-backendappserviceswalletspy-creating-wallets-the-my-wallets-screen-and-the-dashboard).
+**Who uses this file:** [`backend/app/api/budgets.py`](03%20code%20walkthrough_8.md#65-backendappapibudgetspy-budget-routes), [`backend/app/services/expenses.py`](03%20code%20walkthrough_6.md#51-backendappservicesexpensespy-adding-listing-editing-and-deleting-expenses), [`backend/app/services/imports.py`](03%20code%20walkthrough_7.md#55-backendappservicesimportspy-statement-imports-saved-at-once-and-processed-in-the-background), [`backend/app/services/recurring.py`](03%20code%20walkthrough_7.md#54-backendappservicesrecurringpy-recurring-bills-and-the-scheduled-job), [`backend/app/services/wallets.py`](03%20code%20walkthrough_5.md#48-backendappserviceswalletspy-creating-wallets-the-my-wallets-screen-and-the-dashboard).
 
 ### Connecting back
 

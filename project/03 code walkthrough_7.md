@@ -11,7 +11,7 @@ This is part 7 of doc 3. Doc 2 showed the whole project from above, with its fol
 - [part 5 (`03 code walkthrough_5.md`): the business rules, first half: `services/`, sections 45–50](03%20code%20walkthrough_5.md)
 - [part 6 (`03 code walkthrough_6.md`): the business rules, second half (1 of 2): expenses, balances, budgets in `services/`, sections 51–53](03%20code%20walkthrough_6.md)
 - **part 7 (`03 code walkthrough_7.md`): the business rules, second half (2 of 2): recurring, imports, history, reports in `services/`, sections 54–57** (this part)
-- part 8 (`03 code walkthrough_8.md`): the routes: `api/`, sections 58–69 (not written yet)
+- [part 8 (`03 code walkthrough_8.md`): the routes: `api/`, sections 58–69](03%20code%20walkthrough_8.md)
 
 **How each file is explained:** a folder starts with a short list of what each of its files does. Then each file has its own numbered section with the same five parts as every doc in this series: *Simple version*, *Real-life example*, *Real-world use case*, *Technical deep dive* (the whole file with line numbers, then what each line does) and *Connecting back*. Under the code, **Who uses this file** lists the files that import it, found by reading the real `import` lines; doc 4 (button by button) and doc 5 (call chains by topic) link back to these sections for the line-level detail.
 
@@ -382,7 +382,7 @@ Work that happens **without a request** needs three safeguards, and all three ap
 - Lines 190–198 — the seven things that can change, as `(before, after)` pairs.
 - Line 199 — keeps only the pairs that differ.
 
-**Who uses this file:** `backend/app/api/recurring.py`, [`backend/app/core/scheduler.py`](03%20code%20walkthrough_1.md#11-backendappcoreschedulerpy-the-hourly-background-job).
+**Who uses this file:** [`backend/app/api/recurring.py`](03%20code%20walkthrough_8.md#66-backendappapirecurringpy-recurring-bill-routes), [`backend/app/core/scheduler.py`](03%20code%20walkthrough_1.md#11-backendappcoreschedulerpy-the-hourly-background-job).
 
 ### Connecting back
 
@@ -739,7 +739,7 @@ Handing a big envelope of receipts to the clerk. The clerk says "got it, I'll wo
 - Lines 198–199 — `run_import` and its docstring: the function the route schedules.
 - Lines 200–201 — opens a **new session of its own**, because the request's session is closed by the time a background task runs, and runs `process`.
 
-**Who uses this file:** `backend/app/api/imports.py`.
+**Who uses this file:** [`backend/app/api/imports.py`](03%20code%20walkthrough_8.md#67-backendappapiimportspy-statement-import-routes).
 
 ### Connecting back
 
@@ -858,7 +858,7 @@ The club's log book (read it, never alter it) and each person's pigeonhole of me
 - Line 54 — commit.
 - Line 55 — returns how many were removed.
 
-**Who uses this file:** `backend/app/api/history.py`, [`backend/app/core/scheduler.py`](03%20code%20walkthrough_1.md#11-backendappcoreschedulerpy-the-hourly-background-job).
+**Who uses this file:** [`backend/app/api/history.py`](03%20code%20walkthrough_8.md#68-backendappapihistorypy-activity-report-and-notification-routes), [`backend/app/core/scheduler.py`](03%20code%20walkthrough_1.md#11-backendappcoreschedulerpy-the-hourly-background-job).
 
 ### Connecting back
 
@@ -958,7 +958,7 @@ A report is **read-only aggregation**: all the adding up happens in database que
 - Line 39 — closes the list.
 - Lines 40–41 — the finished `MonthlyReport`: the month, the total spent (the sum over categories), the expense count and the two tables.
 
-**Who uses this file:** `backend/app/api/history.py`.
+**Who uses this file:** [`backend/app/api/history.py`](03%20code%20walkthrough_8.md#68-backendappapihistorypy-activity-report-and-notification-routes).
 
 ### Connecting back
 
