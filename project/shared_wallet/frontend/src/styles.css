@@ -1,0 +1,92 @@
+/* one stylesheet for the whole app; components pick styles with className (react doc 01 section 7) */
+:root {
+  --bg: #f6f7f9;
+  --card: #ffffff;
+  --text: #1f2328;
+  --muted: #6b7280;
+  --line: #e3e6ea;
+  --accent: #2f6fde;
+  --green: #1a7f37;
+  --red: #c62828;
+  --orange: #c56a00;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+h1 { font-size: 1.5rem; margin: 0.5rem 0 1rem; }
+h2 { font-size: 1.1rem; margin: 0 0 0.75rem; }
+h3 { font-size: 1rem; margin: 1rem 0 0.5rem; }
+a { color: var(--accent); }
+
+.topbar { display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 1.5rem; background: var(--card); border-bottom: 1px solid var(--line); }
+.topbar nav { display: flex; gap: 1.25rem; align-items: center; }
+.topbar a { text-decoration: none; }
+.brand { font-weight: 700; font-size: 1.1rem; color: var(--text) !important; }
+.badge { background: var(--red); color: white; border-radius: 999px; padding: 0 0.45rem; margin-left: 0.3rem; font-size: 0.8rem; }
+
+.page { max-width: 960px; margin: 0 auto; padding: 1rem 1.5rem 3rem; }
+.card { display: block; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.25rem; margin: 0 0 1rem; color: inherit; text-decoration: none; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.wallet-card:hover { border-color: var(--accent); }
+.wallet-card.archived { opacity: 0.65; }
+.auth-box { max-width: 360px; margin: 4rem auto; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 1.5rem; }
+
+.wallet-head { display: flex; align-items: center; gap: 0.75rem; }
+.tabs { display: flex; flex-wrap: wrap; gap: 0.25rem; border-bottom: 1px solid var(--line); margin-bottom: 1rem; }
+.tabs a { padding: 0.5rem 0.8rem; text-decoration: none; color: var(--muted); border-bottom: 2px solid transparent; }
+.tabs a.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+
+.role { font-size: 0.75rem; padding: 0.1rem 0.5rem; border-radius: 999px; background: #eef1f5; text-transform: uppercase; letter-spacing: 0.03em; }
+.role.owner { background: #e8f0fe; color: var(--accent); }
+.role.viewer { background: #f3f4f6; color: var(--muted); }
+
+form label, fieldset label { display: block; margin-bottom: 0.75rem; font-size: 0.9rem; }
+label.inline { display: inline-flex; align-items: center; gap: 0.4rem; margin-right: 1rem; }
+input, select { display: block; width: 100%; margin-top: 0.25rem; padding: 0.45rem 0.6rem; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: white; }
+input[type="checkbox"], input[type="radio"] { display: inline; width: auto; margin: 0; }
+.row input, .row select, label.inline input { width: auto; margin-top: 0; display: inline-block; }
+input.short { width: 7.5rem; }
+fieldset { border: none; padding: 0; margin: 0; }
+fieldset.split { border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem 1rem; margin-bottom: 1rem; }
+.filters { display: flex; flex-wrap: wrap; gap: 0 1rem; align-items: end; }
+.filters label { margin-bottom: 0.5rem; }
+
+button, .button { display: inline-block; padding: 0.45rem 0.9rem; border: none; border-radius: 6px; background: var(--accent); color: white; font: inherit; cursor: pointer; text-decoration: none; margin: 0 0.5rem 0.5rem 0; }
+button:disabled { opacity: 0.5; cursor: default; }
+button.secondary { background: #eef1f5; color: var(--text); }
+button.danger { background: var(--red); }
+button.link { background: none; color: var(--accent); padding: 0 0.4rem; margin: 0; }
+
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
+.grow { flex: 1; }
+.muted { color: var(--muted); }
+.big { font-size: 1.3rem; }
+.error { background: #fdecec; color: var(--red); padding: 0.5rem 0.75rem; border-radius: 6px; }
+.notice { background: #fff6e5; color: var(--orange); padding: 0.5rem 0.75rem; border-radius: 6px; }
+.alert { background: #fdecec; color: var(--red); padding: 0.5rem 0.75rem; border-radius: 6px; font-weight: 600; }
+
+.money.positive { color: var(--green); }
+.money.negative { color: var(--red); }
+table { width: 100%; border-collapse: collapse; background: var(--card); margin-bottom: 1rem; }
+th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--line); font-size: 0.92rem; }
+th { color: var(--muted); font-weight: 600; }
+.num { text-align: right; white-space: nowrap; }
+tr.deleted td { color: var(--muted); text-decoration: line-through; }
+tr.clickable { cursor: pointer; }
+tr.detail td { color: var(--muted); font-size: 0.85rem; }
+
+.budget { margin-bottom: 0.75rem; }
+.bar { height: 8px; background: #eef1f5; border-radius: 999px; overflow: hidden; }
+.bar-fill { height: 100%; background: var(--green); }
+.bar-fill.warn { background: var(--orange); }
+.bar-fill.over { background: var(--red); }
+
+.pager { display: flex; align-items: center; gap: 1rem; }
+.timeline, .notifications { list-style: none; padding: 0; }
+.timeline li, .notifications li { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 0.9rem; margin-bottom: 0.5rem; }
+.change { font-size: 0.85rem; color: var(--muted); margin-left: 1rem; }
+.notifications li { cursor: pointer; }
+.notifications li.unread { border-left: 4px solid var(--accent); font-weight: 600; }

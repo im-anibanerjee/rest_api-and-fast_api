@@ -1,5 +1,6 @@
 # files a computer makes by itself; they never belong in git
 __pycache__/
+.venv/
 .pytest_cache/
 .env
 node_modules/
