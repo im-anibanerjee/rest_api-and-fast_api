@@ -5,7 +5,7 @@ This is part 1 of doc 3. Doc 2 showed the whole project from above, with its fol
 **All the parts of doc 3:**
 
 - **part 1 (`03 code walkthrough_1.md`): the backend's core: the app package and `core/`, sections 1–11** (this part)
-- part 2 (`03 code walkthrough_2.md`): the pure rules and the tables: `domain/` and `models/`, sections 12–27 (not written yet)
+- [part 2 (`03 code walkthrough_2.md`): the pure rules and the tables: `domain/` and `models/`, sections 12–27](03%20code%20walkthrough_2.md)
 - part 3 (`03 code walkthrough_3.md`): the shapes and the SQL: `schemas/` and `repositories/`, sections 28–44 (not written yet)
 - part 4 (`03 code walkthrough_4.md`): the business rules, first half: `services/`, sections 45–50 (not written yet)
 - part 5 (`03 code walkthrough_5.md`): the business rules, second half: `services/`, sections 51–57 (not written yet)
