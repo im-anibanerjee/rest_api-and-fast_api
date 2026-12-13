@@ -144,7 +144,7 @@ What each role can do (yes = allowed):
 | Leave the wallet (when their balance is zero) | after handing over ownership | yes | yes |
 | Archive the wallet (make it read-only for everyone) | yes | | |
 
-In the backend each row of this table is one check in the service layer, for example "if your role isn't owner, raise `PermissionDenied`". A handler turns that into `403 Forbidden` ([doc 08 section 3](../docs/08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks.md#3-middleware-code-that-runs-around-every-request-not-just-some)). The frontend also hides buttons you can't use, but the backend check is the real protection: someone could call the API directly without the screen.
+In the backend each row of this table is one check in the service layer, for example "if your role isn't owner, raise `PermissionDenied`". A handler turns that into `403 Forbidden` ([doc 08 section 3](../docs/08%20fastapi%20middleware%20exception%20handlers%20and%20background%20tasks_1.md#3-how-the-exception-handler-is-registered-and-how-it-turns-the-exception-into-an-http-response)). The frontend also hides buttons you can't use, but the backend check is the real protection: someone could call the API directly without the screen.
 
 ### Connecting back
 
@@ -429,7 +429,7 @@ Live updates are what make shared apps feel trustworthy. You're never looking at
 ### Technical deep dive
 
 - When you open a wallet, the frontend opens a WebSocket to `/ws/wallets/{wallet_id}`, sending your token so the backend knows who you are and checks you're in that wallet (doc 09).
-- The backend keeps one connection manager: wallet → open connections ([doc 09 section 5](../docs/09%20fastapi%20websockets.md#5-the-deeper-proof-two-real-independent-connections-over-a-real-socket)).
+- The backend keeps one connection manager: wallet → open connections ([doc 09 section 5](../docs/09%20fastapi%20websockets_2.md#5-watchers-connections-and-the-manager)).
 - After something changes and is **committed** to the database ([doc 09 section 10](../docs/09%20fastapi%20websockets_3.md#10-commit-first-then-broadcast-a-recap-of-doc-04s-commit)), the backend sends a small message to everyone watching that wallet, for example `{"type": "expense_added", "expense_id": 42}` or `{"type": "budget_alert", "category": "Groceries", "percent": 82}`. The frontend then refreshes the affected part of the screen.
 - If the connection drops (Wi-Fi blip), the frontend reconnects by itself and reloads the dashboard.
 
