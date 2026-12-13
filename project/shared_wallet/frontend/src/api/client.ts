@@ -42,9 +42,10 @@ export function setUnauthorizedHandler(handler: () => void): void {
 type Body = object | FormData | URLSearchParams | undefined;
 
 // sends one request with the token, turns the json answer into T, or throws ApiError
-export async function request<T>(method: string, path: string, body?: Body): Promise<T> {
+// withToken is false only for logging in, so a wrong password can't look like an expired session
+export async function request<T>(method: string, path: string, body?: Body, withToken = true): Promise<T> {
   const headers: Record<string, string> = {};
-  const token = getToken();
+  const token = withToken ? getToken() : null;
   if (token) headers.Authorization = `Bearer ${token}`;
   let payload: BodyInit | undefined;
   if (body instanceof FormData || body instanceof URLSearchParams) {

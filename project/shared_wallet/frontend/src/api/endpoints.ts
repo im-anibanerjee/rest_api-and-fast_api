@@ -25,7 +25,7 @@ export const api = {
     request<User>("POST", "/auth/register", data),
   // the oauth2 password flow wants form fields, not json (fastapi doc 07)
   login: (username: string, password: string) =>
-    request<{ access_token: string }>("POST", "/auth/token", new URLSearchParams({ username, password })),
+    request<{ access_token: string }>("POST", "/auth/token", new URLSearchParams({ username, password }), false),
   me: () => request<User>("GET", "/auth/me"),
   updateMe: (display_name: string) => request<User>("PATCH", "/auth/me", { display_name }),
   changePassword: (old_password: string, new_password: string) =>
