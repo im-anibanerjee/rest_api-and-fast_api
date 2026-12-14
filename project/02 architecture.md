@@ -737,7 +737,7 @@ What each part does:
 - `run_jobs_once` opens a **separate** session for each job (lines 16 and 18). A failure in one job does not roll back the other.
 - The `from app.services...` imports (lines 13-14) sit inside the function, for the circular-import reason from [section 2](#2-the-backend-in-layers-and-why).
 - `scheduler_loop` (lines 24-31) catches every exception, logs it and carries on after the sleep: one bad day must not stop the loop for ever. The first pass runs immediately at start-up, then once per `scheduler_interval_seconds` (3600).
-- Inside `RecurringService.run_due`, each due bill is **locked** (`FOR UPDATE`) before it is processed, and an expense for a given due date is added only if none exists yet. Running the job twice, or from two processes, therefore cannot add the same rent twice (the test `test_added_once_on_the_due_date_even_if_the_job_runs_twice` checks this).
+- Inside `RecurringService.run_due`, each due bill is **locked** (`FOR UPDATE SKIP LOCKED`, so a second process skips a bill that is already being handled) before it is processed, and an expense for a given due date is added only if none exists yet. Running the job twice, or from two processes, therefore cannot add the same rent twice (the test `test_added_once_on_the_due_date_even_if_the_job_runs_twice` checks this).
 
 **3. The import, in the order it happens**
 
@@ -1264,7 +1264,7 @@ Q: Why integer paise?
 A: Floating-point money drifts; integers are exact, and the split rule hands out leftover paise so shares always sum to the total.
 
 Q: What would break if you ran two backend processes?
-A: The websocket manager lives in one process's memory, so a message sent by one process would never reach a socket held by the other; a shared broker such as Redis would fix that. The scheduler is already safe to run twice: each due bill is locked (FOR UPDATE) and an expense for that due date is never added twice.
+A: The websocket manager lives in one process's memory, so a message sent by one process would never reach a socket held by the other; a shared broker such as Redis would fix that. The scheduler is already safe to run twice: each due bill is locked (FOR UPDATE SKIP LOCKED) and an expense for that due date is never added twice.
 
 Q: How does a viewer's attempt to add an expense fail?
 A: get_current_user passes, get_wallet_access finds role=VIEWER, require_money_role raises PermissionDenied, the handler answers 403.
