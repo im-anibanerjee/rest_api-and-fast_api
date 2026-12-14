@@ -1,4 +1,4 @@
-# Shared Wallet, doc 3 of 5: every folder and file, line by line (part 11 of 11)
+# Shared Wallet, doc 3 of 5: every folder and file, line by line (part 11 of 12)
 
 This is part 11 of doc 3. Doc 2 showed the whole project from above, with its folder tree; this doc goes **into** every folder and file, in the order the tree lists them, and explains every line. This part covers **the frontend, first part: the project files, the app's start, the API layer and the login state**.
 
@@ -15,6 +15,7 @@ This is part 11 of doc 3. Doc 2 showed the whole project from above, with its fo
 - [part 9 (`03 code walkthrough_9.md`): the project root, the backend's settings files and the database migration, sections 70–78](03%20code%20walkthrough_9.md)
 - [part 10 (`03 code walkthrough_10.md`): the tests: `tests/`, sections 79–87](03%20code%20walkthrough_10.md)
 - **part 11 (`03 code walkthrough_11.md`): the frontend, first part: the project files, the app's start, the API layer and the login state, sections 88–102** (this part)
+- [part 12 (`03 code walkthrough_12.md`): the frontend, second part: shared components, hooks, helper functions and the first five screens, sections 103–115](03%20code%20walkthrough_12.md)
 
 **How each file is explained:** a folder starts with a short list of what each of its files does. Then each file has its own numbered section with the same five parts as every doc in this series: *Simple version*, *Real-life example*, *Real-world use case*, *Technical deep dive* (the whole file with line numbers, then what each line does) and *Connecting back*. Under the code, **Who uses this file** lists the files that import it, found by reading the real `import` lines; doc 4 (button by button) and doc 5 (call chains by topic) link back to these sections for the line-level detail.
 
@@ -601,7 +602,7 @@ Every multi-screen app has a routes file. This one also protects the screens: ev
 
 ### Connecting back
 
-[react doc 04 section 2](../../react/docs/04%20routing.md#2-routes) and [react doc 04 section 3](../../react/docs/04%20routing.md#3-nested-routes-and-outlet) taught routes and nested routes. The three frames are [`frontend/src/auth/RequireAuth.tsx`](03%20code%20walkthrough_11.md#102-frontendsrcauthrequireauthtsx-the-guard-in-front-of-every-logged-in-screen), `frontend/src/components/AppLayout.tsx` and `frontend/src/pages/WalletLayout.tsx`; the 14 screens are in `frontend/src/pages/LoginPage.tsx` and the other page files. Doc 1 [section 4](01%20app%20overview.md#4-the-screens) lists the screens as a person sees them.
+[react doc 04 section 2](../../react/docs/04%20routing.md#2-routes) and [react doc 04 section 3](../../react/docs/04%20routing.md#3-nested-routes-and-outlet) taught routes and nested routes. The three frames are [`frontend/src/auth/RequireAuth.tsx`](03%20code%20walkthrough_11.md#102-frontendsrcauthrequireauthtsx-the-guard-in-front-of-every-logged-in-screen), [`frontend/src/components/AppLayout.tsx`](03%20code%20walkthrough_12.md#103-frontendsrccomponentsapplayouttsx-the-top-bar-and-the-frame-around-every-logged-in-screen) and [`frontend/src/pages/WalletLayout.tsx`](03%20code%20walkthrough_12.md#114-frontendsrcpageswalletlayouttsx-the-frame-around-one-wallet-loading-live-updates-and-the-tabs); the 14 screens are in [`frontend/src/pages/LoginPage.tsx`](03%20code%20walkthrough_12.md#111-frontendsrcpagesloginpagetsx-screen-1-the-login-page) and the other page files. Doc 1 [section 4](01%20app%20overview.md#4-the-screens) lists the screens as a person sees them.
 
 ---
 
@@ -953,7 +954,7 @@ A shared request function is how real apps stay consistent: the token is added i
 - Line 80 — the finished text, for example `a=1&b=2`.
 - Lines 81–82 — if there is any text, put `?` in front; if not, return the empty string. Line 82 closes the function.
 
-**Who uses this file:** [`frontend/src/api/endpoints.ts`](03%20code%20walkthrough_11.md#98-frontendsrcapiendpointsts-one-function-per-backend-endpoint), [`frontend/src/auth/AuthContext.tsx`](03%20code%20walkthrough_11.md#100-frontendsrcauthauthcontexttsx-who-is-logged-in-for-the-whole-app).
+**Who uses this file:** [`frontend/src/api/endpoints.ts`](03%20code%20walkthrough_11.md#98-frontendsrcapiendpointsts-one-function-per-backend-endpoint), [`frontend/src/auth/AuthContext.tsx`](03%20code%20walkthrough_11.md#100-frontendsrcauthauthcontexttsx-who-is-logged-in-for-the-whole-app), [`frontend/src/hooks/useSocket.ts`](03%20code%20walkthrough_12.md#107-frontendsrchooksusesocketts-listen-on-a-websocket-and-reconnect-when-it-drops).
 
 ### Connecting back
 
@@ -1154,7 +1155,7 @@ If the backend changes an address, you fix **one line** here and every screen ke
 - Line 103 — `markAllRead()`: `POST /notifications/read-all`.
 - Line 104 — closes the object.
 
-**Who uses this file:** [`frontend/src/auth/AuthContext.tsx`](03%20code%20walkthrough_11.md#100-frontendsrcauthauthcontexttsx-who-is-logged-in-for-the-whole-app), [`frontend/src/auth/BellContext.tsx`](03%20code%20walkthrough_11.md#101-frontendsrcauthbellcontexttsx-the-live-notification-count-in-the-top-bar).
+**Who uses this file:** [`frontend/src/auth/AuthContext.tsx`](03%20code%20walkthrough_11.md#100-frontendsrcauthauthcontexttsx-who-is-logged-in-for-the-whole-app), [`frontend/src/auth/BellContext.tsx`](03%20code%20walkthrough_11.md#101-frontendsrcauthbellcontexttsx-the-live-notification-count-in-the-top-bar), [`frontend/src/pages/DashboardPage.tsx`](03%20code%20walkthrough_12.md#115-frontendsrcpagesdashboardpagetsx-screen-4-the-wallet-dashboard), [`frontend/src/pages/RegisterPage.tsx`](03%20code%20walkthrough_12.md#112-frontendsrcpagesregisterpagetsx-screen-2-the-register-page), [`frontend/src/pages/WalletLayout.tsx`](03%20code%20walkthrough_12.md#114-frontendsrcpageswalletlayouttsx-the-frame-around-one-wallet-loading-live-updates-and-the-tabs), [`frontend/src/pages/WalletsPage.tsx`](03%20code%20walkthrough_12.md#113-frontendsrcpageswalletspagetsx-screen-3-my-wallets-my-invites-and-a-new-wallet-form).
 
 ### Connecting back
 
@@ -1423,7 +1424,7 @@ A type does not run at all: it vanishes when the app is built. Its value is duri
 - Line 201 — a comment: what the backend pushes over a websocket; `type` says which kind.
 - Lines 202–209 — `LiveMessage`, a **union**: each line is one possible message, with its own fields. For example `budget_alert` carries `category`, `percent` and `level`, while `expense_added`, `expense_updated` and `expense_deleted` carry an `expense_id`. A screen checks `message.type` and TypeScript then knows exactly which other fields exist.
 
-**Who uses this file:** [`frontend/src/api/endpoints.ts`](03%20code%20walkthrough_11.md#98-frontendsrcapiendpointsts-one-function-per-backend-endpoint), [`frontend/src/auth/AuthContext.tsx`](03%20code%20walkthrough_11.md#100-frontendsrcauthauthcontexttsx-who-is-logged-in-for-the-whole-app).
+**Who uses this file:** [`frontend/src/api/endpoints.ts`](03%20code%20walkthrough_11.md#98-frontendsrcapiendpointsts-one-function-per-backend-endpoint), [`frontend/src/auth/AuthContext.tsx`](03%20code%20walkthrough_11.md#100-frontendsrcauthauthcontexttsx-who-is-logged-in-for-the-whole-app), [`frontend/src/components/SplitEditor.tsx`](03%20code%20walkthrough_12.md#105-frontendsrccomponentsspliteditortsx-the-who-shares-this-expense-and-how-part-of-the-forms), [`frontend/src/hooks/useSocket.ts`](03%20code%20walkthrough_12.md#107-frontendsrchooksusesocketts-listen-on-a-websocket-and-reconnect-when-it-drops), [`frontend/src/lib/roles.ts`](03%20code%20walkthrough_12.md#110-frontendsrclibrolests-two-questions-about-a-role), [`frontend/src/pages/WalletLayout.tsx`](03%20code%20walkthrough_12.md#114-frontendsrcpageswalletlayouttsx-the-frame-around-one-wallet-loading-live-updates-and-the-tabs).
 
 ### Connecting back
 
@@ -1556,7 +1557,7 @@ Login state is the classic use of context. Everything else follows from it: the 
 - Line 55 — a comment: the hook every component uses.
 - Lines 56–60 — `useAuth()` reads the context. If it is `null`, the component is outside the provider, which is a programming mistake, so it throws a clear message: `useAuth must be used inside <AuthProvider>`.
 
-**Who uses this file:** [`frontend/src/auth/RequireAuth.tsx`](03%20code%20walkthrough_11.md#102-frontendsrcauthrequireauthtsx-the-guard-in-front-of-every-logged-in-screen), [`frontend/src/main.tsx`](03%20code%20walkthrough_11.md#94-frontendsrcmaintsx-where-the-frontend-starts).
+**Who uses this file:** [`frontend/src/auth/RequireAuth.tsx`](03%20code%20walkthrough_11.md#102-frontendsrcauthrequireauthtsx-the-guard-in-front-of-every-logged-in-screen), [`frontend/src/components/AppLayout.tsx`](03%20code%20walkthrough_12.md#103-frontendsrccomponentsapplayouttsx-the-top-bar-and-the-frame-around-every-logged-in-screen), [`frontend/src/main.tsx`](03%20code%20walkthrough_11.md#94-frontendsrcmaintsx-where-the-frontend-starts), [`frontend/src/pages/LoginPage.tsx`](03%20code%20walkthrough_12.md#111-frontendsrcpagesloginpagetsx-screen-1-the-login-page), [`frontend/src/pages/WalletLayout.tsx`](03%20code%20walkthrough_12.md#114-frontendsrcpageswalletlayouttsx-the-frame-around-one-wallet-loading-live-updates-and-the-tabs).
 
 ### Connecting back
 
@@ -1635,7 +1636,7 @@ Live counters are a very visible feature. The pattern here, "a message only says
 - Line 24 — closes the component.
 - Lines 26–30 — `useBell()`, the same pattern as `useAuth`: it throws a clear message if it is used outside `BellProvider`.
 
-**Who uses this file:** nothing imports it; it is started or read directly (`AppLayout.tsx` wraps the top bar and the page in `BellProvider` and reads the count with `useBell()`).
+**Who uses this file:** [`frontend/src/components/AppLayout.tsx`](03%20code%20walkthrough_12.md#103-frontendsrccomponentsapplayouttsx-the-top-bar-and-the-frame-around-every-logged-in-screen), [`frontend/src/pages/WalletsPage.tsx`](03%20code%20walkthrough_12.md#113-frontendsrcpageswalletspagetsx-screen-3-my-wallets-my-invites-and-a-new-wallet-form).
 
 ### Connecting back
 
